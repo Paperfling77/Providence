@@ -301,6 +301,10 @@ export default function Timeline() {
           {/* Eras */}
           {layout.eraRows.map(({ era, depth, x0, x1 }) => {
             if (x1 < 0 || x0 > width) return null
+            // Zoomed far out, short eras shrink to slivers: fade them out, then hide them.
+            const span = x1 - x0
+            if (span < 6) return null
+            const fade = Math.min(1, (span - 6) / 18)
             const l = Math.max(x0, -4)
             const w = Math.min(x1, width + 4) - l
             const color = era.color || 'var(--accent)'
@@ -310,12 +314,13 @@ export default function Timeline() {
                 data-item
                 onClick={() => setDialog({ kind: 'era', initial: era })}
                 title={`${era.name}: ${formatDate(cal, era.start, naturalPrecision(cal, era.start))} – ${formatDate(cal, era.end, naturalPrecision(cal, era.end))}`}
-                className="absolute flex cursor-pointer items-center overflow-hidden rounded-md border px-2 text-xs font-medium hover:brightness-110"
+                className={`absolute flex cursor-pointer items-center overflow-hidden rounded-md border text-xs font-medium hover:brightness-110 ${span > 40 ? 'px-2' : ''}`}
                 style={{
+                  opacity: fade,
                   top: RULER_H + 8 + depth * ERA_ROW,
                   height: ERA_ROW - 4,
                   left: l,
-                  width: Math.max(4, w),
+                  width: w,
                   background: `color-mix(in srgb, ${color} 18%, var(--surface))`,
                   borderColor: `color-mix(in srgb, ${color} 45%, transparent)`,
                   color: era.color || 'var(--accent-ink)',

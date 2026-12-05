@@ -213,8 +213,9 @@ export function LiveCursors({ box }: { box: RefObject<HTMLElement | null> }) {
       if (!p) return
       send('cursor', { session: SESSION, space: space.name, x: p.x, y: p.y, path: location.pathname, at: now } satisfies CursorPos)
     }
-    window.addEventListener('pointermove', onMove)
-    return () => window.removeEventListener('pointermove', onMove)
+    // Capture phase, so pages that stop pointer events (dragging the timeline, the map) still report it.
+    window.addEventListener('pointermove', onMove, true)
+    return () => window.removeEventListener('pointermove', onMove, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [box, channel, location.pathname])
 
