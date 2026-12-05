@@ -267,10 +267,12 @@ export default function Timeline() {
 
       <div
         ref={boxRef}
-        className="relative min-h-0 flex-1 cursor-grab touch-none overflow-x-hidden overflow-y-auto select-none active:cursor-grabbing"
+        className="no-native-drag relative min-h-0 flex-1 cursor-grab touch-none overflow-x-hidden overflow-y-auto select-none active:cursor-grabbing"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onDragStart={(e) => e.preventDefault()}
         onDoubleClick={(e) => {
           if (!editing || (e.target as HTMLElement).closest('[data-item]')) return
           const r = boxRef.current!.getBoundingClientRect()

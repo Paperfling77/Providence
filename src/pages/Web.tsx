@@ -407,10 +407,15 @@ export default function Web() {
     <div className="relative h-full overflow-hidden bg-app">
       <svg
         ref={svgRef}
-        className="h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
+        className="no-native-drag h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
         onPointerDown={(e) => onPointerDown(e)}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        // The desktop window may start dragging a label or picture as "text/image to drop somewhere",
+        // which cancels our pan/drag. Never let it, and treat a cancel like letting go.
+        onDragStart={(e) => e.preventDefault()}
+        onMouseDown={(e) => e.preventDefault()}
+        onPointerCancel={onPointerUp}
       >
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
           {graph.edges.map((e) => {

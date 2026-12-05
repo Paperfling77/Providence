@@ -266,10 +266,12 @@ export default function WorldMap() {
         {/* Map */}
         <div
           ref={boxRef}
-          className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-sunken select-none ${placing ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+          className={`no-native-drag relative min-h-0 flex-1 touch-none overflow-hidden bg-sunken select-none ${placing ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
           onPointerDown={onBgDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
+          onPointerCancel={onUp}
+          onDragStart={(e) => e.preventDefault()}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             const id = e.dataTransfer.getData('text/entry-id')

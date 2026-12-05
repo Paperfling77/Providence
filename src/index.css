@@ -197,6 +197,12 @@ body {
     font-size: 1.2rem;
     margin-top: 1.25rem;
   }
+  /* Pan/zoom surfaces (Web, maps, timeline): nothing inside may be dragged out as text or an image. */
+  .no-native-drag,
+  .no-native-drag * {
+    -webkit-user-drag: none;
+    user-select: none;
+  }
   .mention {
     @apply cursor-pointer rounded bg-accent-soft px-1 py-0.5 font-medium text-accent-ink hover:underline;
   }
