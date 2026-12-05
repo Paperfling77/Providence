@@ -3,6 +3,11 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.7
+
+- Fixed: in shared universes, your changes could stop reaching everyone else after you opened the Web (an error with saved Web positions blocked all uploads). Changes made since then are kept on your device and upload automatically after updating.
+- If changes can't be uploaded, the universe now says so at the top instead of failing silently.
+
 ## 0.1.6
 
 - Location templates: on the Templates page, tick "These are locations" on any template (cities, regions, planets…). Its entries can have their own map, are offered for pinning, and get a map button on their page.

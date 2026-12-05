@@ -7,7 +7,7 @@ import { Avatar, useProfile } from '../cloud/auth'
 import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useRoom, useViewers } from '../cloud/presence'
 import { supabase } from '../cloud/client'
 import { APP_VERSION, isNewer } from '../updates'
-import { pullUniverse, sharedUniverses, subscribeUniverse } from '../cloud/sync'
+import { pullUniverse, sharedUniverses, subscribeUniverse, useUploadProblem } from '../cloud/sync'
 import CategoryForm from '../components/CategoryForm'
 import CommandPalette from '../components/CommandPalette'
 import TemplateChooser from '../components/TemplateChooser'
@@ -53,6 +53,7 @@ export default function UniverseLayout() {
     sharedUniverses().then((m) => setRole(m.get(uid) ?? null))
   }, [uid, data])
   const [syncError, setSyncError] = useState<string | null>(null)
+  const uploadProblem = useUploadProblem()
   // Someone opened this shared universe with a newer Providence: this copy only views until updated.
   const [newerVersion, setNewerVersion] = useState<string | null>(null)
   useEffect(() => {
@@ -255,6 +256,11 @@ export default function UniverseLayout() {
           {newerVersion && (
             <div className="sticky top-0 z-40 flex items-center justify-center gap-2 bg-accent-soft px-4 py-1.5 text-center text-xs text-accent-ink">
               Someone is using Providence {newerVersion} in this universe. Update (on the Universes page) to keep editing; until then you can view it.
+            </div>
+          )}
+          {uploadProblem && role && role !== 'viewer' && (
+            <div className="sticky top-0 z-40 bg-danger-soft px-4 py-1.5 text-center text-xs text-danger" title={uploadProblem}>
+              {uploadProblem.length > 220 ? uploadProblem.slice(0, 220) + '…' : uploadProblem}
             </div>
           )}
           {syncError && <div className="sticky top-0 z-40 bg-danger-soft px-4 py-1.5 text-center text-xs text-danger">Couldn't sync: {syncError}</div>}

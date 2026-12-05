@@ -1,4 +1,5 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
+import { useEffect, useState } from 'react'
 import { db, onLocalWrite, refresh, sql } from '../data'
 import { SYNC_TABLES } from '../data/sqlStore'
 import { APP_VERSION } from '../updates'
@@ -31,6 +32,26 @@ const columnCache = new Map<string, Set<string>>()
 /** Remote rows that couldn't be applied yet (e.g. a link that arrived before its entry). */
 let retry: RemoteRow[] = []
 type RemoteRow = { universeId: string; tbl: string; key: string; data: Row }
+
+// ---------------- upload problems (shown in the app) ----------------
+
+let uploadProblem: string | null = null
+const problemListeners = new Set<() => void>()
+function setUploadProblem(msg: string | null) {
+  if (msg === uploadProblem) return
+  uploadProblem = msg
+  problemListeners.forEach((fn) => fn())
+}
+/** Why changes on this device aren't reaching the server, or null when uploads are working. */
+export function useUploadProblem() {
+  const [p, setP] = useState(uploadProblem)
+  useEffect(() => {
+    const fn = () => setP(uploadProblem)
+    problemListeners.add(fn)
+    return () => void problemListeners.delete(fn)
+  }, [])
+  return p
+}
 
 export function setSyncUser(id: string | null) {
   userId = id
@@ -122,7 +143,8 @@ async function readRow(tbl: string, key: string, universeId: string): Promise<Ro
   } else if (tbl === 'maps') {
     rows = await sql().select('SELECT * FROM maps WHERE universe_id = ? AND owner = ?', [universeId, key])
   } else {
-    rows = await sql().select(`SELECT * FROM ${t.tbl} WHERE id = ?`, [key])
+    // Each table's own key column (web_positions is keyed by entry_id, not id).
+    rows = await sql().select(`SELECT * FROM ${t.tbl} WHERE ${t.pk[0]} = ?`, [key])
   }
   return rows[0] ?? null
 }
@@ -180,8 +202,11 @@ export async function flush() {
     const maxSeq = changes[changes.length - 1].seq
     await sql().execute('DELETE FROM _changes WHERE seq <= ?', [maxSeq])
     if (changes.length === 500) flushAgain = true
+    setUploadProblem(null)
   } catch (e) {
     console.warn('[sync] upload failed, will retry', e)
+    const pending = await sql().select<{ n: number }>('SELECT count(*) AS n FROM _changes').catch(() => [{ n: 0 }])
+    setUploadProblem(`${pending[0]?.n ?? 'Some'} changes on this device haven't reached the server yet (retrying): ${(e as { message?: string })?.message ?? String(e)}`)
     clearTimeout(timer)
     timer = window.setTimeout(flush, 5000)
   } finally {
