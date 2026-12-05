@@ -137,30 +137,65 @@ function MentionList({
   )
 }
 
+/** The word around the cursor (when nothing is selected), so buttons like Bold act on it. */
+export function wordAtCursor(editor: Editor): { from: number; to: number } | null {
+  const { selection } = editor.state
+  if (!selection.empty) return null
+  const $p = selection.$from
+  if (!$p.parent.isTextblock) return null
+  const text = $p.parent.textBetween(0, $p.parent.content.size, undefined, '\ufffc')
+  const at = $p.parentOffset
+  const isWord = (ch: string | undefined) => !!ch && /[\p{L}\p{N}'’_-]/u.test(ch)
+  let a = at
+  let b = at
+  while (a > 0 && isWord(text[a - 1])) a--
+  while (b < text.length && isWord(text[b])) b++
+  if (a === b) return null
+  const start = $p.start()
+  return { from: start + a, to: start + b }
+}
+
 function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
-  const btn = (I: LucideIcon, title: string, active: boolean, run: () => void) => (
+  // Buttons act on pointer-down (so the text keeps its selection). One that can't apply where the
+  // cursor is shows as disabled with the reason, instead of seeming to ignore the click.
+  const btn = (I: LucideIcon, title: string, active: boolean, run: () => void, blocked?: string) => (
     <button
       type="button"
-      title={title}
+      title={blocked ?? title}
+      aria-disabled={!!blocked}
       onMouseDown={(e) => {
         e.preventDefault()
-        run()
+        if (!blocked) run()
       }}
-      className={`rounded-md p-1.5 ${active ? 'bg-accent-soft text-accent-ink' : 'text-faint hover:bg-hover hover:text-ink'}`}
+      className={`rounded-md p-2 ${blocked ? 'cursor-not-allowed text-faint opacity-35' : active ? 'bg-accent-soft text-accent-ink' : 'text-faint hover:bg-hover hover:text-ink'}`}
     >
       <I className="size-4" />
     </button>
   )
   const c = () => editor.chain().focus()
+  /** Bold / italic: with nothing selected, apply to the word under the cursor (cursor stays put). */
+  const markOnWord = (mark: 'bold' | 'italic') => {
+    const w = wordAtCursor(editor)
+    const pos = editor.state.selection.from
+    if (!w) return c().toggleMark(mark).run() // empty spot: applies to what you type next
+    c().setTextSelection(w).toggleMark(mark).setTextSelection(pos).run()
+  }
+  const inList = editor.isActive('bulletList') || editor.isActive('orderedList')
   return (
     <div className="mb-2 flex gap-0.5 border-b border-line pb-2">
-      {btn(Bold, 'Bold (Ctrl+B)', editor.isActive('bold'), () => c().toggleBold().run())}
-      {btn(Italic, 'Italic (Ctrl+I)', editor.isActive('italic'), () => c().toggleItalic().run())}
+      {btn(Bold, 'Bold (Ctrl+B)', editor.isActive('bold'), () => markOnWord('bold'))}
+      {btn(Italic, 'Italic (Ctrl+I)', editor.isActive('italic'), () => markOnWord('italic'))}
       {btn(Heading2, 'Heading', editor.isActive('heading', { level: 2 }), () => c().toggleHeading({ level: 2 }).run())}
       {btn(Heading3, 'Subheading', editor.isActive('heading', { level: 3 }), () => c().toggleHeading({ level: 3 }).run())}
       {btn(List, 'Bullet list', editor.isActive('bulletList'), () => c().toggleBulletList().run())}
       {btn(ListOrdered, 'Numbered list', editor.isActive('orderedList'), () => c().toggleOrderedList().run())}
-      {btn(Quote, 'Quote', editor.isActive('blockquote'), () => c().toggleBlockquote().run())}
+      {btn(
+        Quote,
+        'Quote',
+        editor.isActive('blockquote'),
+        () => c().toggleBlockquote().run(),
+        !editor.isActive('blockquote') && !editor.can().toggleBlockquote() ? (inList ? "Quote: can't quote inside a list (turn the list off first)" : "Quote: not available here") : undefined,
+      )}
       <span className="mx-1 w-px self-stretch bg-line" />
       {btn(ImagePlus, 'Insert an image (or paste / drop one into the text)', false, () => {
         const input = document.createElement('input')
@@ -172,7 +207,7 @@ function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
       })}
       {btn(
         BookmarkPlus,
-        editor.isActive('entryLink') ? 'Remove entry link' : 'Link selected text to an entry (Ctrl+Shift+L)',
+        editor.isActive('entryLink') ? 'Remove entry link' : 'Link the selected text (or the word at the cursor) to an entry (Ctrl+Shift+L)',
         editor.isActive('entryLink'),
         () => (editor.isActive('entryLink') ? c().unsetEntryLink().run() : onLink()),
       )}
@@ -210,7 +245,14 @@ export default function RichEditor({
   const [, force] = useState(0)
   const [linking, setLinking] = useState(false)
   const openLinker = () => {
-    if (editor && !editor.state.selection.empty) setLinking(true)
+    if (!editor) return
+    // Nothing selected: link the word under the cursor.
+    if (editor.state.selection.empty) {
+      const w = wordAtCursor(editor)
+      if (!w) return
+      editor.chain().focus().setTextSelection(w).run()
+    }
+    setLinking(true)
   }
   const linkerRef = useRef(openLinker)
   linkerRef.current = openLinker
