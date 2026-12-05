@@ -2,6 +2,10 @@ import type { Sql } from './sqlStore'
 
 export const isTauri = () => '__TAURI_INTERNALS__' in window
 
+/** Browser preview only: ?profile=2 uses a separate local database (for testing two users side by side). */
+const DEV_PROFILE = new URLSearchParams(location.search).get('profile')
+const DB_KEY = DEV_PROFILE ? `main-${DEV_PROFILE}` : 'main'
+
 /** Desktop: a real SQLite file (providence.db) in the app's data folder, via tauri-plugin-sql. */
 export async function tauriSql(): Promise<Sql> {
   const { default: Database } = await import('@tauri-apps/plugin-sql')
@@ -59,7 +63,7 @@ function idb(op: 'get' | 'put', data?: Uint8Array): Promise<Uint8Array | null> {
     open.onsuccess = () => {
       const tx = open.result.transaction('db', op === 'get' ? 'readonly' : 'readwrite')
       const store = tx.objectStore('db')
-      const req = op === 'get' ? store.get('main') : store.put(data, 'main')
+      const req = op === 'get' ? store.get(DB_KEY) : store.put(data, DB_KEY)
       req.onsuccess = () => resolve(op === 'get' ? ((req.result as Uint8Array) ?? null) : null)
       req.onerror = () => reject(req.error)
     }

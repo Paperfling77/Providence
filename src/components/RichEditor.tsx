@@ -6,6 +6,9 @@ import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion
 import { Bold, BookmarkPlus, Heading2, Search, Heading3, Italic, List, ListOrdered, Quote, type LucideIcon } from 'lucide-react'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { EntrySummary, RichDoc } from '../data'
+import Collaboration from '@tiptap/extension-collaboration'
+import CollaborationCaret from '@tiptap/extension-collaboration-caret'
+import type { RoomYProvider } from '../cloud/yjsProvider'
 import { EntryLink } from './entryLink'
 import { ProperNounSpellcheck } from './properNounSpellcheck'
 import { EntryAvatar, Modal } from './ui'
@@ -105,11 +108,14 @@ export default function RichEditor({
   onChange,
   candidates,
   onOpenMention,
+  collab,
 }: {
   content: RichDoc | null
   onChange: (doc: RichDoc) => void
   candidates: () => Item[]
   onOpenMention: (id: string) => void
+  /** Live co-editing: a connected Yjs provider and how to show this user's cursor to others. */
+  collab?: { provider: RoomYProvider; user: { name: string; color: string }; seed: boolean }
 }) {
   const candRef = useRef(candidates)
   candRef.current = candidates
@@ -123,7 +129,11 @@ export default function RichEditor({
 
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ link: { openOnClick: false } }),
+      // With live co-editing, undo/redo comes from the shared document instead.
+      StarterKit.configure({ link: { openOnClick: false }, ...(collab ? { undoRedo: false } : {}) }),
+      ...(collab
+        ? [Collaboration.configure({ document: collab.provider.doc }), CollaborationCaret.configure({ provider: collab.provider, user: collab.user })]
+        : []),
       ProperNounSpellcheck,
       EntryLink.extend({
         addKeyboardShortcuts: () => ({ 'Mod-Shift-l': () => (linkerRef.current(), true) }),
@@ -176,10 +186,19 @@ export default function RichEditor({
         },
       }),
     ],
-    content: (content as JSONContent | null) ?? '',
+    // Shared documents get their content from the other editors / saved state (see effect below).
+    content: collab ? undefined : ((content as JSONContent | null) ?? ''),
     onUpdate: ({ editor }) => onChange(editor.getJSON() as RichDoc),
     onSelectionUpdate: () => force((n) => n + 1),
   })
+
+  // A brand-new shared document starts from the entry's saved description (done once, by whoever opens it first).
+  const seeded = useRef(false)
+  useEffect(() => {
+    if (!editor || !collab?.seed || seeded.current) return
+    seeded.current = true
+    if (editor.isEmpty && content) editor.commands.setContent(content as JSONContent)
+  }, [editor, collab, content])
 
   if (!editor) return null
   return (

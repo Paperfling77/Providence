@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { browserSql, isTauri, tauriSql } from './drivers'
 import type { DataStore } from './store'
-import { SqlStore } from './sqlStore'
+import { SqlStore, type Sql } from './sqlStore'
 
 export * from './types'
 export type { DataStore } from './store'
@@ -9,18 +9,37 @@ export type { DataStore } from './store'
 // ---- change notifications: any write bumps a version; live queries re-run. ----
 let version = 0
 const listeners = new Set<() => void>()
+/** Called after every local write (the cloud sync uses this to upload changes). */
+const writeHooks = new Set<() => void>()
 function notify() {
   version++
   listeners.forEach((l) => l())
+  writeHooks.forEach((h) => h())
+}
+/** Re-runs live queries without counting as a local write (used when applying others' changes). */
+export function refresh() {
+  version++
+  listeners.forEach((l) => l())
+}
+export function onLocalWrite(fn: () => void) {
+  writeHooks.add(fn)
+  return () => writeHooks.delete(fn)
 }
 
 let store: DataStore | null = null
+let rawSql: Sql | null = null
+/** The underlying SQL runner (for the cloud sync engine). */
+export function sql(): Sql {
+  if (!rawSql) throw new Error('Store not initialised')
+  return rawSql
+}
 
 /** Opens the database. Swap in a hosted-backend DataStore here when multi-user arrives. */
 export async function initStore(): Promise<DataStore> {
   if (store) return store
-  const sql = isTauri() ? await tauriSql() : await browserSql()
-  const s = new SqlStore(sql, notify)
+  const runner = isTauri() ? await tauriSql() : await browserSql()
+  rawSql = runner
+  const s = new SqlStore(runner, notify)
   await s.migrate()
   store = s
   return s

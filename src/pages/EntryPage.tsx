@@ -1,6 +1,9 @@
 import { Check, Crop, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
+import { useProfile } from '../cloud/auth'
+import { PeerAvatars, useRoom } from '../cloud/presence'
+import { RoomYProvider } from '../cloud/yjsProvider'
 import CategorySelect from '../components/CategorySelect'
 import Connections from '../components/Connections'
 import ImageCropper from '../components/ImageCropper'
@@ -19,6 +22,24 @@ export default function EntryPage() {
 
 function EntryView({ entry }: { entry: Entry }) {
   const { universe, entries, entryIcon, entryKind } = useUniverse()
+  const room = useRoom()
+  const me = useProfile()
+
+  // Shared universe: the description is co-edited live through the universe's room.
+  const [collab, setCollab] = useState<{ provider: RoomYProvider; seed: boolean } | null>(null)
+  useEffect(() => {
+    if (!room.channel || !me) return
+    const provider = new RoomYProvider(room, universe.id, `body:${entry.id}`)
+    let live = true
+    provider.synced.then((had) => live && setCollab({ provider, seed: !had }))
+    return () => {
+      live = false
+      setCollab(null)
+      provider.destroy()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.channel, me?.id, universe.id, entry.id])
+  const waitingForCollab = !!room.channel && !!me && !collab
   const nav = useNavigate()
   const location = useLocation()
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
@@ -68,6 +89,9 @@ function EntryView({ entry }: { entry: Entry }) {
       <div className="min-w-0">
         <div className="mb-4 flex items-center gap-2 text-sm text-muted">
           <CategorySelect entry={entry} save={save} />
+          <span className="ml-2">
+            <PeerAvatars entryId={entry.id} />
+          </span>
           <span className="ml-auto flex items-center gap-1 text-xs text-faint">
             {status === 'saving' && <><Loader2 className="size-3 animate-spin" /> Saving</>}
             {status === 'saved' && <><Check className="size-3" /> Saved</>}
@@ -126,7 +150,12 @@ function EntryView({ entry }: { entry: Entry }) {
         </div>
 
         <div className="card mt-6 p-5">
+          {waitingForCollab ? (
+            <p className="py-6 text-center text-sm text-faint">Connecting to the shared description…</p>
+          ) : (
           <RichEditor
+            key={collab ? 'live' : 'local'}
+            collab={collab && me ? { provider: collab.provider, seed: collab.seed, user: { name: me.name, color: me.color } } : undefined}
             content={entry.body}
             candidates={() => entries.filter((e) => e.id !== entry.id).map((e) => ({ entry: e, icon: entryIcon(e), kind: entryKind(e) }))}
             onChange={(doc) => {
@@ -140,6 +169,7 @@ function EntryView({ entry }: { entry: Entry }) {
               nav(`/u/${universe.id}/e/${id}`)
             }}
           />
+          )}
         </div>
       </div>
 

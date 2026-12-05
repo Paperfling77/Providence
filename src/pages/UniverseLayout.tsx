@@ -1,8 +1,11 @@
 import { ArrowLeft, ChevronRight, FolderPlus, Inbox, LayoutDashboard, LayoutTemplate, GanttChart, Map as MapIcon, Pencil, Plus, Search, Waypoints } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router'
 import { normalize, type Calendar } from '../calendar'
 import { childrenOf, iconOf, subtreeIds } from '../categories'
+import { Avatar, useProfile } from '../cloud/auth'
+import { LiveCursors, PeerAvatars, RoomProvider, useViewers } from '../cloud/presence'
+import { pullUniverse, sharedUniverses, subscribeUniverse } from '../cloud/sync'
 import CategoryForm from '../components/CategoryForm'
 import CommandPalette from '../components/CommandPalette'
 import TemplateChooser from '../components/TemplateChooser'
@@ -34,6 +37,21 @@ export default function UniverseLayout() {
   )
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [form, setForm] = useState<FormState>(null)
+  const me = useProfile()
+  const mainRef = useRef<HTMLElement>(null)
+
+  // Shared universe? Then (when signed in) catch up with the online copy and listen for changes.
+  const [role, setRole] = useState<string | null>(null)
+  useEffect(() => {
+    sharedUniverses().then((m) => setRole(m.get(uid) ?? null))
+  }, [uid, data])
+  const [syncError, setSyncError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!role || !me) return
+    setSyncError(null)
+    pullUniverse(uid, role).catch((e) => setSyncError((e as Error).message))
+    return subscribeUniverse(uid)
+  }, [uid, role, me?.id])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -97,6 +115,7 @@ export default function UniverseLayout() {
 
   return (
     <UniverseContext.Provider value={ctx}>
+      <RoomProvider universeId={uid} enabled={!!role && !!me}>
       <div className="flex h-full">
         <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-surface">
           <div className="border-b border-line p-3">
@@ -107,7 +126,8 @@ export default function UniverseLayout() {
               <div className="logo-gradient flex size-8 shrink-0 items-center justify-center rounded-lg text-white">
                 <Icon name={ctx.universe.icon} />
               </div>
-              <div className="truncate font-semibold">{ctx.universe.name}</div>
+              <div className="min-w-0 flex-1 truncate font-semibold">{ctx.universe.name}</div>
+              <PeerAvatars max={3} />
             </div>
             <button
               onClick={() => setPaletteOpen(true)}
@@ -163,8 +183,13 @@ export default function UniverseLayout() {
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 overflow-y-auto">
+        <main ref={mainRef} className="relative min-w-0 flex-1 overflow-y-auto">
+          {role === 'viewer' && (
+            <div className="sticky top-0 z-40 bg-sunken px-4 py-1.5 text-center text-xs text-muted">You can view this shared universe. Changes you make won't be saved online.</div>
+          )}
+          {syncError && <div className="sticky top-0 z-40 bg-danger-soft px-4 py-1.5 text-center text-xs text-danger">Couldn't sync: {syncError}</div>}
           <Outlet />
+          {role && me && <LiveCursors box={mainRef} />}
         </main>
       </div>
       {form && <CategoryForm {...('edit' in form ? { initial: form.edit } : { parentId: form.parentId })} onClose={() => setForm(null)} />}
@@ -176,6 +201,7 @@ export default function UniverseLayout() {
         />
       )}
       {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
+      </RoomProvider>
     </UniverseContext.Provider>
   )
 }
@@ -226,11 +252,25 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
             <NavLink key={e.id} to={`/u/${universe.id}/e/${e.id}`} className={(a) => navCls(a) + ' !py-1 pl-5'}>
               <EntryAvatar entry={e} icon={entryIcon(e)} size="size-5" iconSize="size-3" rounded="rounded" />
               <span className="truncate">{e.name}</span>
+              <Viewers entryId={e.id} />
             </NavLink>
           ))}
           {!hasContent && depth === 0 && <div className="px-2 py-1 pl-5 text-xs text-faint">None yet</div>}
         </div>
       )}
     </div>
+  )
+}
+
+/** Tiny avatars of people currently looking at an entry (shown in the sidebar). */
+function Viewers({ entryId }: { entryId: string }) {
+  const viewers = useViewers(entryId)
+  if (!viewers.length) return null
+  return (
+    <span className="ml-auto flex -space-x-1">
+      {viewers.slice(0, 3).map((p) => (
+        <Avatar key={p.id} name={p.name} color={p.color} size="size-4 text-[8px]" />
+      ))}
+    </span>
   )
 }

@@ -33,6 +33,45 @@ export interface Sql {
   execute(query: string, params?: unknown[]): Promise<void>
 }
 
+/**
+ * How each synced table identifies a row and which universe it belongs to (as SQL over a
+ * NEW./OLD. row). Shared with the cloud sync engine.
+ */
+export const SYNC_TABLES: { tbl: string; key: string; uni: string; pk: string[] }[] = [
+  { tbl: 'universes', key: 'R.id', uni: 'R.id', pk: ['id'] },
+  { tbl: 'entry_types', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+  { tbl: 'categories', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+  { tbl: 'traits', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+  { tbl: 'field_defs', key: 'R.id', uni: '(SELECT universe_id FROM traits WHERE id = R.trait_id)', pk: ['id'] },
+  { tbl: 'entries', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+  { tbl: 'entry_categories', key: "R.entry_id || '|' || R.category_id", uni: '(SELECT universe_id FROM entries WHERE id = R.entry_id)', pk: ['entry_id', 'category_id'] },
+  { tbl: 'links', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+  { tbl: 'eras', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+  { tbl: 'timeline_events', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+  { tbl: 'maps', key: 'R.owner', uni: 'R.universe_id', pk: ['universe_id', 'owner'] },
+  { tbl: 'map_pins', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+]
+
+/** Triggers that log changed rows of shared universes into _changes (unless a remote change is being applied). */
+function syncTriggers(): string[] {
+  const out: string[] = []
+  for (const t of SYNC_TABLES) {
+    for (const [op, row] of [['INSERT', 'NEW'], ['UPDATE', 'NEW'], ['DELETE', 'OLD']] as const) {
+      const key = t.key.replaceAll('R.', `${row}.`)
+      const uni = t.uni.replaceAll('R.', `${row}.`)
+      out.push(
+        `CREATE TRIGGER sync_${t.tbl}_${op.toLowerCase()} AFTER ${op} ON ${t.tbl}
+         WHEN (SELECT applying FROM _sync_flag) = 0
+         BEGIN
+           INSERT INTO _changes (tbl, key, universe_id)
+             SELECT '${t.tbl}', ${key}, u FROM (SELECT ${uni} AS u) WHERE u IN (SELECT universe_id FROM _shared);
+         END`,
+      )
+    }
+  }
+  return out
+}
+
 /** Ordered schema migrations; the index + 1 is stored in PRAGMA user_version. Only ever append. */
 const MIGRATIONS: string[][] = [
   [
@@ -124,6 +163,14 @@ const MIGRATIONS: string[][] = [
   ],
   // v11: folders are only for organising; field limits move from folders to templates (migrate()).
   [`SELECT 1`],
+  // v12: change log for shared universes (see src/cloud/sync.ts).
+  [
+    `CREATE TABLE _shared (universe_id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'owner')`,
+    `CREATE TABLE _changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, key TEXT NOT NULL, universe_id TEXT NOT NULL)`,
+    `CREATE TABLE _sync_flag (applying INTEGER NOT NULL)`,
+    `INSERT INTO _sync_flag (applying) VALUES (0)`,
+    ...syncTriggers(),
+  ],
 ]
 
 const now = () => new Date().toISOString()

@@ -1,9 +1,10 @@
-import { Download, Pencil, Plus } from 'lucide-react'
+import { Download, Pencil, Plus, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { tint } from '../components/ColorPicker'
 import { EntryAvatar, Icon, timeAgo } from '../components/ui'
 import UniverseForm from '../components/UniverseForm'
+import ShareDialog from '../cloud/ShareDialog'
 import { db } from '../data'
 import { exportFileName, saveTextFile } from '../files'
 import { useUniverse } from '../universeContext'
@@ -11,6 +12,7 @@ import { useUniverse } from '../universeContext'
 export default function Overview() {
   const { universe, traits, entries, entryIcon, entryKind, newEntry } = useUniverse()
   const [editing, setEditing] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const recent = [...entries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8)
 
   return (
@@ -23,6 +25,9 @@ export default function Overview() {
           <h1 className="text-3xl font-semibold tracking-tight">{universe.name}</h1>
           <p className="mt-1 text-muted">{universe.description || 'No description yet.'}</p>
         </div>
+        <button className="btn-secondary" onClick={() => setSharing(true)} title="Invite people to view or edit this universe with you">
+          <Users className="size-3.5" /> Share
+        </button>
         <button
           className="btn-secondary"
           title="Save this whole universe (entries, images, types, timeline, maps) to a file"
@@ -75,6 +80,7 @@ export default function Overview() {
         <p className="text-sm text-faint">Nothing yet. Use the + buttons to add your first entry.</p>
       )}
 
+      {sharing && <ShareDialog universe={universe} onClose={() => setSharing(false)} />}
       {editing && <UniverseForm initial={universe} onClose={() => setEditing(false)} onSave={(v) => db().updateUniverse(universe.id, v)} />}
     </div>
   )
