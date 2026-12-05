@@ -1,0 +1,31 @@
+import { HashRouter, Route, Routes } from 'react-router'
+import CategoryPage from './pages/CategoryPage'
+import EntryPage from './pages/EntryPage'
+import Home from './pages/Home'
+import Overview from './pages/Overview'
+import Templates from './pages/Templates'
+import UniverseLayout from './pages/UniverseLayout'
+import Timeline from './pages/Timeline'
+import Web from './pages/Web'
+import WorldMap from './pages/WorldMap'
+
+// HashRouter: the desktop app loads from a file/custom protocol, where path routing can't refresh.
+export default function App() {
+  return (
+    <HashRouter>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/u/:uid" element={<UniverseLayout />}>
+          <Route index element={<Overview />} />
+          <Route path="c/:cid" element={<CategoryPage />} />
+          <Route path="e/:eid" element={<EntryPage />} />
+          <Route path="templates" element={<Templates />} />
+          <Route path="web" element={<Web />} />
+          <Route path="timeline" element={<Timeline />} />
+          <Route path="map" element={<WorldMap />} />
+          <Route path="map/:owner" element={<WorldMap />} />
+        </Route>
+      </Routes>
+    </HashRouter>
+  )
+}

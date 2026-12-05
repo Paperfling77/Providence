@@ -1,0 +1,200 @@
+import { Check, Crop, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router'
+import CategorySelect from '../components/CategorySelect'
+import Connections from '../components/Connections'
+import ImageCropper from '../components/ImageCropper'
+import RichEditor from '../components/RichEditor'
+import TraitPanel from '../components/TraitPanel'
+import { Confirm, EntryAvatar, InlineInput, readImage } from '../components/ui'
+import { db, useQuery, type Entry, type EntryPatch, type RichDoc } from '../data'
+import { useUniverse } from '../universeContext'
+
+export default function EntryPage() {
+  const { eid = '' } = useParams()
+  const { data: entry, loading } = useQuery((s) => s.getEntry(eid), [eid])
+  if (!entry) return loading ? null : <div className="p-10 text-muted">This entry no longer exists.</div>
+  return <EntryView key={entry.id} entry={entry} />
+}
+
+function EntryView({ entry }: { entry: Entry }) {
+  const { universe, entries, entryIcon, entryKind } = useUniverse()
+  const nav = useNavigate()
+  const location = useLocation()
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [deleting, setDeleting] = useState(false)
+
+  const save = useCallback(
+    async (patch: EntryPatch) => {
+      setStatus('saving')
+      await db().updateEntry(entry.id, patch)
+      setStatus('saved')
+    },
+    [entry.id],
+  )
+
+  // Debounced description saving; flushes when leaving the entry.
+  const pendingBody = useRef<RichDoc | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  const flush = useCallback(() => {
+    clearTimeout(timer.current)
+    if (pendingBody.current) {
+      const body = pendingBody.current
+      pendingBody.current = null
+      save({ body })
+    }
+  }, [save])
+  useEffect(() => flush, [flush])
+
+  // A freshly created entry gets its name selected so you can type straight away.
+  useEffect(() => {
+    if ((location.state as { fresh?: boolean } | null)?.fresh) {
+      const el = document.getElementById('entry-name') as HTMLInputElement | null
+      el?.focus()
+      el?.select()
+      nav('.', { replace: true, state: null })
+    }
+  }, [location.state, nav])
+
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [cropSrc, setCropSrc] = useState<string | null>(null)
+  const pickImage = async (f: File | undefined) => {
+    if (fileRef.current) fileRef.current.value = '' // so picking the same file again still fires
+    if (f) setCropSrc(await readImage(f, 2048))
+  }
+
+  return (
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-10 py-8 lg:grid-cols-[1fr_300px]">
+      <div className="min-w-0">
+        <div className="mb-4 flex items-center gap-2 text-sm text-muted">
+          <CategorySelect entry={entry} save={save} />
+          <span className="ml-auto flex items-center gap-1 text-xs text-faint">
+            {status === 'saving' && <><Loader2 className="size-3 animate-spin" /> Saving</>}
+            {status === 'saved' && <><Check className="size-3" /> Saved</>}
+          </span>
+          <button className="btn-ghost hover:text-danger" title="Delete entry" onClick={() => setDeleting(true)}>
+            <Trash2 className="size-4" />
+          </button>
+        </div>
+
+        <div className="flex items-start gap-5">
+          <div className="group relative shrink-0">
+            <button onClick={() => fileRef.current?.click()} title={entry.image ? 'Change image' : 'Add image'} className="block">
+              <EntryAvatar entry={entry} icon={entryIcon(entry)} size="size-24" iconSize="size-9" rounded="rounded-2xl" />
+              <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/45 text-white opacity-0 transition group-hover:opacity-100">
+                <ImagePlus className="size-5" />
+              </span>
+            </button>
+            {entry.image && (
+              <>
+                <button
+                  onClick={() => save({ image: null })}
+                  title="Remove image"
+                  className="absolute -top-1.5 -right-1.5 hidden rounded-full border border-line bg-surface p-0.5 text-muted group-hover:block hover:text-danger"
+                >
+                  <X className="size-3" />
+                </button>
+                <button
+                  onClick={() => setCropSrc(entry.image)}
+                  title="Crop image"
+                  className="absolute -right-1.5 -bottom-1.5 hidden rounded-full border border-line bg-surface p-1 text-muted group-hover:block hover:text-ink"
+                >
+                  <Crop className="size-3" />
+                </button>
+              </>
+            )}
+            {cropSrc && <ImageCropper src={cropSrc} onSave={(image) => save({ image })} onClose={() => setCropSrc(null)} />}
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0])} />
+          </div>
+          <div className="min-w-0 flex-1 pt-1">
+            <InlineInput
+              id="entry-name"
+              value={entry.name}
+              onCommit={(v) => v.trim() && save({ name: v.trim() })}
+              className="text-3xl font-semibold tracking-tight"
+              placeholder="Name"
+            />
+            <InlineInput
+              value={entry.summary}
+              onCommit={(v) => save({ summary: v.trim() })}
+              className="mt-1 text-muted"
+              placeholder="One-line summary"
+              multiline
+            />
+            <TagEditor tags={entry.tags} onChange={(tags) => save({ tags })} />
+          </div>
+        </div>
+
+        <div className="card mt-6 p-5">
+          <RichEditor
+            content={entry.body}
+            candidates={() => entries.filter((e) => e.id !== entry.id).map((e) => ({ entry: e, icon: entryIcon(e), kind: entryKind(e) }))}
+            onChange={(doc) => {
+              pendingBody.current = doc
+              setStatus('saving')
+              clearTimeout(timer.current)
+              timer.current = window.setTimeout(flush, 600)
+            }}
+            onOpenMention={(id) => {
+              flush()
+              nav(`/u/${universe.id}/e/${id}`)
+            }}
+          />
+        </div>
+      </div>
+
+      <aside className="space-y-5">
+        <TraitPanel entry={entry} save={save} />
+        <Connections entry={entry} />
+      </aside>
+
+      {deleting && (
+        <Confirm
+          title={`Delete ${entry.name}?`}
+          message="This entry and all of its connections will be permanently deleted. Mentions of it in other entries will stay as plain text. This can't be undone."
+          onConfirm={async () => {
+            pendingBody.current = null
+            await db().deleteEntry(entry.id)
+            nav(entry.categoryIds[0] ? `/u/${universe.id}/c/${entry.categoryIds[0]}` : `/u/${universe.id}`)
+          }}
+          onClose={() => setDeleting(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+function TagEditor({ tags, onChange }: { tags: string[]; onChange: (t: string[]) => void }) {
+  const [draft, setDraft] = useState('')
+  const add = () => {
+    const t = draft.trim().replace(/^#/, '')
+    if (t && !tags.includes(t)) onChange([...tags, t])
+    setDraft('')
+  }
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      {tags.map((t) => (
+        <span key={t} className="group flex items-center gap-1 rounded-full bg-sunken px-2.5 py-0.5 text-xs text-muted">
+          #{t}
+          <button className="hidden group-hover:block hover:text-danger" onClick={() => onChange(tags.filter((x) => x !== t))} aria-label={`Remove ${t}`}>
+            <X className="size-3" />
+          </button>
+        </span>
+      ))}
+      <input
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ',') {
+            e.preventDefault()
+            add()
+          }
+          if (e.key === 'Backspace' && !draft && tags.length) onChange(tags.slice(0, -1))
+        }}
+        onBlur={add}
+        placeholder="+ tag"
+        className="w-20 bg-transparent text-xs outline-none placeholder:text-faint"
+      />
+    </div>
+  )
+}

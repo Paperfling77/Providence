@@ -1,0 +1,255 @@
+import Mention from '@tiptap/extension-mention'
+import Placeholder from '@tiptap/extension-placeholder'
+import { EditorContent, ReactRenderer, useEditor, type Editor, type JSONContent } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
+import { Bold, BookmarkPlus, Heading2, Search, Heading3, Italic, List, ListOrdered, Quote, type LucideIcon } from 'lucide-react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import type { EntrySummary, RichDoc } from '../data'
+import { EntryLink } from './entryLink'
+import { ProperNounSpellcheck } from './properNounSpellcheck'
+import { EntryAvatar, Modal } from './ui'
+
+type Item = { entry: EntrySummary; icon: string; kind: string }
+
+interface ListHandle {
+  onKeyDown: (p: SuggestionKeyDownProps) => boolean
+}
+
+function MentionList({
+  items,
+  command,
+  ref,
+}: {
+  items: Item[]
+  command: (a: { id: string; label: string }) => void
+  ref: Ref<ListHandle>
+}) {
+  const [sel, setSel] = useState(0)
+  useEffect(() => setSel(0), [items])
+  const pick = (i: number) => items[i] && command({ id: items[i].entry.id, label: items[i].entry.name })
+  useImperativeHandle(ref, () => ({
+    onKeyDown: ({ event }) => {
+      if (event.key === 'ArrowDown') return setSel((s) => (s + 1) % Math.max(items.length, 1)), true
+      if (event.key === 'ArrowUp') return setSel((s) => (s - 1 + items.length) % Math.max(items.length, 1)), true
+      if (event.key === 'Enter' || event.key === 'Tab') return pick(sel), true
+      return false
+    },
+  }))
+  return (
+    <div className="card w-64 overflow-hidden p-1">
+      {items.length ? (
+        items.map((it, i) => (
+          <button
+            key={it.entry.id}
+            onMouseDown={(e) => {
+              e.preventDefault()
+              pick(i)
+            }}
+            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${i === sel ? 'bg-hover' : ''}`}
+          >
+            <EntryAvatar entry={it.entry} icon={it.icon} size="size-5" iconSize="size-3" rounded="rounded" />
+            <span className="truncate">{it.entry.name}</span>
+            <span className="ml-auto text-xs text-faint">{it.kind}</span>
+          </button>
+        ))
+      ) : (
+        <div className="px-2 py-1.5 text-sm text-faint">No matching entries</div>
+      )}
+    </div>
+  )
+}
+
+function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+  const btn = (I: LucideIcon, title: string, active: boolean, run: () => void) => (
+    <button
+      type="button"
+      title={title}
+      onMouseDown={(e) => {
+        e.preventDefault()
+        run()
+      }}
+      className={`rounded-md p-1.5 ${active ? 'bg-accent-soft text-accent-ink' : 'text-faint hover:bg-hover hover:text-ink'}`}
+    >
+      <I className="size-4" />
+    </button>
+  )
+  const c = () => editor.chain().focus()
+  return (
+    <div className="mb-2 flex gap-0.5 border-b border-line pb-2">
+      {btn(Bold, 'Bold (Ctrl+B)', editor.isActive('bold'), () => c().toggleBold().run())}
+      {btn(Italic, 'Italic (Ctrl+I)', editor.isActive('italic'), () => c().toggleItalic().run())}
+      {btn(Heading2, 'Heading', editor.isActive('heading', { level: 2 }), () => c().toggleHeading({ level: 2 }).run())}
+      {btn(Heading3, 'Subheading', editor.isActive('heading', { level: 3 }), () => c().toggleHeading({ level: 3 }).run())}
+      {btn(List, 'Bullet list', editor.isActive('bulletList'), () => c().toggleBulletList().run())}
+      {btn(ListOrdered, 'Numbered list', editor.isActive('orderedList'), () => c().toggleOrderedList().run())}
+      {btn(Quote, 'Quote', editor.isActive('blockquote'), () => c().toggleBlockquote().run())}
+      <span className="mx-1 w-px self-stretch bg-line" />
+      {btn(
+        BookmarkPlus,
+        editor.isActive('entryLink') ? 'Remove entry link' : 'Link selected text to an entry (Ctrl+Shift+L)',
+        editor.isActive('entryLink'),
+        () => (editor.isActive('entryLink') ? c().unsetEntryLink().run() : onLink()),
+      )}
+      <span className="ml-auto hidden self-center text-xs whitespace-nowrap text-faint xl:block">Select text to link it · @ to mention</span>
+    </div>
+  )
+}
+
+/**
+ * Prose editor for an entry's description. "@" opens a picker of other entries; picking one inserts a
+ * mention, which the store turns into a link (shown under "Referenced by" on the other entry).
+ */
+export default function RichEditor({
+  content,
+  onChange,
+  candidates,
+  onOpenMention,
+}: {
+  content: RichDoc | null
+  onChange: (doc: RichDoc) => void
+  candidates: () => Item[]
+  onOpenMention: (id: string) => void
+}) {
+  const candRef = useRef(candidates)
+  candRef.current = candidates
+  const [, force] = useState(0)
+  const [linking, setLinking] = useState(false)
+  const openLinker = () => {
+    if (editor && !editor.state.selection.empty) setLinking(true)
+  }
+  const linkerRef = useRef(openLinker)
+  linkerRef.current = openLinker
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({ link: { openOnClick: false } }),
+      ProperNounSpellcheck,
+      EntryLink.extend({
+        addKeyboardShortcuts: () => ({ 'Mod-Shift-l': () => (linkerRef.current(), true) }),
+      }),
+      Placeholder.configure({ placeholder: 'Write about this entry… Type @ to mention another entry.' }),
+      Mention.configure({
+        HTMLAttributes: { class: 'mention' },
+        renderText: ({ node }) => `@${node.attrs.label}`,
+        renderHTML: ({ options, node }) => ['span', options.HTMLAttributes, `@${node.attrs.label}`],
+        suggestion: {
+          items: ({ query }) => {
+            const q = query.toLowerCase()
+            return candRef.current()
+              .filter((i) => i.entry.name.toLowerCase().includes(q))
+              .sort((a, b) => Number(!a.entry.name.toLowerCase().startsWith(q)) - Number(!b.entry.name.toLowerCase().startsWith(q)))
+              .slice(0, 8)
+          },
+          render: () => {
+            let r: ReactRenderer<ListHandle, { items: Item[]; command: SuggestionProps['command'] }> | null = null
+            const place = (p: SuggestionProps) => {
+              const rect = p.clientRect?.()
+              const el = r?.element as HTMLElement | undefined
+              if (!rect || !el) return
+              Object.assign(el.style, { position: 'fixed', zIndex: '60', left: `${rect.left}px`, top: `${rect.bottom + 6}px` })
+            }
+            return {
+              onStart: (p) => {
+                r = new ReactRenderer(MentionList, { props: { items: p.items, command: p.command }, editor: p.editor })
+                document.body.appendChild(r.element)
+                place(p)
+              },
+              onUpdate: (p) => {
+                r?.updateProps({ items: p.items, command: p.command })
+                place(p)
+              },
+              onKeyDown: (p) => {
+                if (p.event.key === 'Escape') {
+                  r?.element.remove()
+                  return true
+                }
+                return r?.ref?.onKeyDown(p) ?? false
+              },
+              onExit: () => {
+                r?.element.remove()
+                r?.destroy()
+                r = null
+              },
+            }
+          },
+        },
+      }),
+    ],
+    content: (content as JSONContent | null) ?? '',
+    onUpdate: ({ editor }) => onChange(editor.getJSON() as RichDoc),
+    onSelectionUpdate: () => force((n) => n + 1),
+  })
+
+  if (!editor) return null
+  return (
+    <div
+      className="prose-editor"
+      onClick={(e) => {
+        const t = e.target as HTMLElement
+        const id = t.closest('[data-type="mention"]')?.getAttribute('data-id') ?? t.closest('[data-entry-id]')?.getAttribute('data-entry-id')
+        if (id) onOpenMention(id)
+      }}
+    >
+      <Toolbar editor={editor} onLink={openLinker} />
+      <EditorContent editor={editor} />
+      {linking && (
+        <EntryLinkPicker
+          text={editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, ' ')}
+          items={candidates()}
+          onPick={(id) => editor.chain().focus().setEntryLink(id).run()}
+          onClose={() => setLinking(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+function EntryLinkPicker({ text, items, onPick, onClose }: { text: string; items: Item[]; onPick: (id: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState('')
+  const [sel, setSel] = useState(0)
+  const f = q.toLowerCase()
+  const shown = items.filter((i) => i.entry.name.toLowerCase().includes(f)).slice(0, 50)
+  const pick = (i: Item | undefined) => {
+    if (!i) return
+    onPick(i.entry.id)
+    onClose()
+  }
+  return (
+    <Modal title={<>Link “{text.length > 40 ? text.slice(0, 40) + '…' : text}” to…</>} onClose={onClose} width="max-w-md">
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-faint" />
+        <input
+          autoFocus
+          className="input !pl-8"
+          placeholder="Search entries"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value)
+            setSel(0)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') (e.preventDefault(), setSel((s) => Math.min(s + 1, shown.length - 1)))
+            if (e.key === 'ArrowUp') (e.preventDefault(), setSel((s) => Math.max(s - 1, 0)))
+            if (e.key === 'Enter') pick(shown[sel])
+          }}
+        />
+      </div>
+      <div className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-line p-1">
+        {shown.map((it, i) => (
+          <button
+            key={it.entry.id}
+            onMouseEnter={() => setSel(i)}
+            onClick={() => pick(it)}
+            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${i === sel ? 'bg-hover' : ''}`}
+          >
+            <EntryAvatar entry={it.entry} icon={it.icon} size="size-5" iconSize="size-3" rounded="rounded" />
+            <span className="truncate">{it.entry.name}</span>
+            <span className="ml-auto text-xs text-faint">{it.kind}</span>
+          </button>
+        ))}
+        {!shown.length && <div className="px-2 py-1.5 text-sm text-faint">No entries found</div>}
+      </div>
+    </Modal>
+  )
+}
