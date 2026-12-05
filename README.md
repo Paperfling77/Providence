@@ -14,6 +14,12 @@ new version over the old one keeps your universes.
 2. `git tag v0.2.0` then `git push origin main --tags`.
 3. GitHub Actions (`.github/workflows/release.yml`) builds the installer and publishes the release.
 
+Updates are signed: the release workflow signs builds with the `TAURI_SIGNING_PRIVATE_KEY` repository
+secret, and the app checks them against the public key in `src-tauri/tauri.conf.json` before installing.
+The private key lives only at `%USERPROFILE%\.tauri\providence.key` (never commit it). If it's lost,
+generate a new pair with `npx tauri signer generate`, update the public key in the config and the
+secret on GitHub; copies older than that change will need one manual reinstall.
+
 ## Run it (from the source code)
 Double-click **Start Providence.bat**. It opens the Providence desktop app. If the code changed since the
 last build it rebuilds first (the very first build takes several minutes; later ones are quicker and only

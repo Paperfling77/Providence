@@ -7,7 +7,7 @@ import UniverseForm from '../components/UniverseForm'
 import { db, useQuery, type Universe, type UniverseExport } from '../data'
 import { openTextFile } from '../files'
 import { backUpUniverse } from '../history'
-import { APP_VERSION, openExternal, RELEASES_REPO, useUpdateCheck } from '../updates'
+import { APP_VERSION, installUpdate, openExternal, RELEASES_REPO, useUpdateCheck } from '../updates'
 import { AccountButton, useProfile } from '../cloud/auth'
 import { supabase } from '../cloud/client'
 import { forgetShared, pullUniverse, sharedUniverses } from '../cloud/sync'
@@ -21,6 +21,7 @@ export default function Home() {
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
   const me = useProfile()
   const updates = useUpdateCheck()
+  const [installing, setInstalling] = useState<number | null>(null)
   const [shared, setShared] = useState<Map<string, string>>(new Map())
   const [remote, setRemote] = useState<{ id: string; name: string; role: string }[]>([])
   const [opening, setOpening] = useState<string | null>(null)
@@ -108,10 +109,34 @@ export default function Home() {
             <span>
               <b>Providence {updates.update.version}</b> is available (you have {APP_VERSION}).
             </span>
-            <button className="btn-primary ml-auto !py-1" onClick={() => openExternal(updates.update!.url)}>
-              <Download className="size-3.5" /> Download
-            </button>
-            <button className="text-xs underline" onClick={updates.dismiss}>Later</button>
+            {installing != null ? (
+              <span className="ml-auto flex items-center gap-2 text-xs">
+                <span className="h-1.5 w-32 overflow-hidden rounded-full bg-accent/20">
+                  <span className="block h-full bg-accent transition-[width]" style={{ width: `${Math.round((installing || 0.05) * 100)}%` }} />
+                </span>
+                {installing >= 1 ? 'Installing… Providence will restart' : 'Downloading…'}
+              </span>
+            ) : (
+              <>
+                <button
+                  className="btn-primary ml-auto !py-1"
+                  onClick={async () => {
+                    const u = updates.update!
+                    if (!u.native) return openExternal(u.url)
+                    setInstalling(0)
+                    try {
+                      await installUpdate(u, (f) => setInstalling(f ?? 0))
+                    } catch (e) {
+                      setInstalling(null)
+                      setNotice({ text: `Update failed: ${(e as Error).message ?? e}. You can download it from GitHub instead.`, error: true })
+                    }
+                  }}
+                >
+                  <Download className="size-3.5" /> {updates.update.native ? 'Update now' : 'Download'}
+                </button>
+                <button className="text-xs underline" onClick={updates.dismiss}>Later</button>
+              </>
+            )}
           </div>
         )}
 

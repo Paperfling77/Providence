@@ -9,6 +9,8 @@ export interface UpdateInfo {
   version: string
   url: string // release page
   notes: string
+  /** Desktop: a signed update that can be downloaded and installed from inside the app. */
+  native?: import('@tauri-apps/plugin-updater').Update
 }
 
 /** "v1.2.10" > "1.2.9" */
@@ -22,8 +24,41 @@ function newer(a: string, b: string) {
   return false
 }
 
-/** Asks GitHub for the latest release. Returns it if it's newer than this copy of the app. */
+/**
+ * Looks for a newer version. On the desktop, Tauri's updater checks the release's signed latest.json
+ * (so the update can be installed in-app); if that isn't available, falls back to GitHub's API.
+ */
 export async function checkForUpdate(): Promise<UpdateInfo | null> {
+  if (isTauri()) {
+    try {
+      const { check } = await import('@tauri-apps/plugin-updater')
+      const u = await check()
+      if (u) return { version: u.version, url: `https://github.com/${RELEASES_REPO}/releases/tag/v${u.version}`, notes: u.body ?? '', native: u }
+    } catch (e) {
+      console.warn('[updates] in-app updater unavailable, falling back to GitHub', e)
+    }
+  }
+  return checkGitHub()
+}
+
+/** Downloads and installs a desktop update, reporting progress (0–1), then restarts the app. */
+export async function installUpdate(u: UpdateInfo, onProgress: (fraction: number | null) => void) {
+  if (!u.native) return openExternal(u.url)
+  let total = 0
+  let done = 0
+  await u.native.downloadAndInstall((ev) => {
+    if (ev.event === 'Started') total = ev.data.contentLength ?? 0
+    if (ev.event === 'Progress') {
+      done += ev.data.chunkLength
+      onProgress(total ? done / total : null)
+    }
+    if (ev.event === 'Finished') onProgress(1)
+  })
+  const { relaunch } = await import('@tauri-apps/plugin-process')
+  await relaunch()
+}
+
+async function checkGitHub(): Promise<UpdateInfo | null> {
   const res = await fetch(`https://api.github.com/repos/${RELEASES_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } })
   if (!res.ok) return null
   const r = (await res.json()) as { tag_name: string; html_url: string; body?: string }

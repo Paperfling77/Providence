@@ -35,11 +35,15 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the update so the app's in-app updater can verify it (see README).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Providence ${{ github.ref_name }}
           releaseBody: |
-            Download **Providence_*_x64-setup.exe** below and run it to install or update.
+            Already have Providence? Use **Update now** on its home screen.
+            New here? Download **Providence_*_x64-setup.exe** below and run it.
             Your universes are kept when you update.
           releaseDraft: false
           prerelease: false
