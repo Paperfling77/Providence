@@ -36,6 +36,8 @@ export default function UniverseLayout() {
     [uid],
   )
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [dragKind, setDragKind] = useState<'entry' | 'folder' | null>(null)
+  const [overUnfiled, setOverUnfiled] = useState(false)
   const [form, setForm] = useState<FormState>(null)
   const me = useProfile()
   const mainRef = useRef<HTMLElement>(null)
@@ -136,7 +138,19 @@ export default function UniverseLayout() {
             </button>
           </div>
 
-          <nav className="flex-1 overflow-y-auto p-2">
+          <nav
+            className="flex-1 overflow-y-auto p-2"
+            onDragStart={() => setDragKind(dragging?.kind ?? null)}
+            onDragEnd={() => setDragKind(null)}
+            // Dropping a folder on empty space moves it to the top level.
+            onDragOver={(e) => dragging?.kind === 'folder' && e.preventDefault()}
+            onDrop={(e) => {
+              const d = dragging
+              dragging = null
+              setDragKind(null)
+              if (d?.kind === 'folder') (e.preventDefault(), dropFolder(ctx.categories, d.id, null, 'into'))
+            }}
+          >
             <NavLink to={`/u/${uid}`} end className={navCls}>
               <LayoutDashboard className="size-4" /> Overview
               <PageViewers path={`/u/${uid}`} />
@@ -160,8 +174,25 @@ export default function UniverseLayout() {
               </div>
             ))}
 
-            {uncategorized.length > 0 && (
-              <div className="mt-3">
+            {(uncategorized.length > 0 || dragKind === 'entry') && (
+              <div
+                className={`mt-3 rounded-md ${overUnfiled ? 'bg-accent-soft ring-1 ring-accent' : ''}`}
+                onDragOver={(e) => {
+                  if (dragging?.kind !== 'entry' || !dragging.from) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setOverUnfiled(true)
+                }}
+                onDragLeave={() => setOverUnfiled(false)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setOverUnfiled(false)
+                  const d = dragging
+                  dragging = null
+                  if (d?.kind === 'entry') dropEntry(ctx.entries, d.id, d.from, null, false)
+                }}
+              >
                 <NavLink to={`/u/${uid}/c/none`} className={navCls}>
                   <Inbox className="size-4" /> Unfiled
                   <span className="ml-auto text-xs text-faint">{uncategorized.length}</span>
@@ -213,10 +244,48 @@ export default function UniverseLayout() {
   )
 }
 
+/** What's being dragged in the sidebar (dataTransfer can't be read while hovering). */
+let dragging: { kind: 'entry'; id: string; from: string | null } | { kind: 'folder'; id: string } | null = null
+type DropAt = 'before' | 'into' | 'after'
+
+/** Where a drop on a folder row lands: top/bottom edge = beside it (folders only), middle = inside. */
+function dropZone(e: React.DragEvent): DropAt {
+  if (dragging?.kind !== 'folder') return 'into'
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const f = (e.clientY - r.top) / r.height
+  return f < 0.28 ? 'before' : f > 0.72 ? 'after' : 'into'
+}
+
+/** Files an entry into a folder (moving it out of the one it was dragged from; Ctrl keeps both). */
+async function dropEntry(entries: { id: string; categoryIds: string[] }[], id: string, from: string | null, to: string | null, copy: boolean) {
+  const e = entries.find((x) => x.id === id)
+  if (!e || from === to) return
+  const ids = copy || !from ? [...e.categoryIds] : e.categoryIds.filter((c) => c !== from)
+  if (to !== null && !ids.includes(to)) ids.push(to)
+  await db().updateEntry(id, { categoryIds: ids })
+}
+
+/** Moves a folder inside another (or to the top level), or beside it, renumbering the siblings. */
+async function dropFolder(categories: Category[], id: string, target: Category | null, at: DropAt) {
+  if (target && (target.id === id || subtreeIds(categories, id).has(target.id))) return
+  const parentId = at === 'into' || !target ? (target?.id ?? null) : target.parentId
+  const siblings = childrenOf(categories, parentId).filter((c) => c.id !== id)
+  let i = siblings.length
+  if (target && at !== 'into') i = siblings.findIndex((c) => c.id === target.id) + (at === 'after' ? 1 : 0)
+  const moving = categories.find((c) => c.id === id)!
+  siblings.splice(i, 0, moving)
+  for (const [n, c] of siblings.entries()) {
+    if (c.id === id) await db().updateCategory(id, { parentId, sort: n })
+    else if (c.sort !== n) await db().updateCategory(c.id, { sort: n })
+  }
+}
+
 /** One category in the sidebar: its subcategories, then the entries filed directly in it. */
 function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: number; onEdit: (c: Category) => void; onAddChild: (parentId: string) => void }) {
   const { universe, categories, entries, newEntry, entryIcon } = useUniverse()
   const [open, setOpen] = useState(depth === 0)
+  const [over, setOver] = useState<DropAt | null>(null)
+  const openTimer = useRef<number | undefined>(undefined)
   const kids = childrenOf(categories, cat.id)
   const direct = entries.filter((e) => e.categoryIds.includes(cat.id))
   const sub = subtreeIds(categories, cat.id)
@@ -225,7 +294,42 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
 
   return (
     <div>
-      <div className="group flex items-center gap-0.5 pr-1">
+      <div
+        className={`group relative flex items-center gap-0.5 rounded-md pr-1 ${over === 'into' ? 'bg-accent-soft ring-1 ring-accent' : ''}`}
+        draggable
+        onDragStart={(e) => {
+          dragging = { kind: 'folder', id: cat.id }
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData('text/plain', cat.name)
+        }}
+        onDragEnd={() => (dragging = null)}
+        onDragOver={(e) => {
+          if (!dragging || (dragging.kind === 'folder' && (dragging.id === cat.id || subtreeIds(categories, dragging.id).has(cat.id)))) return
+          e.preventDefault()
+          e.stopPropagation()
+          e.dataTransfer.dropEffect = dragging.kind === 'entry' && e.ctrlKey ? 'copy' : 'move'
+          const z = dropZone(e)
+          setOver(z)
+          // Hovering in the middle of a closed folder opens it, so you can drop deeper.
+          if (z === 'into' && !open && openTimer.current === undefined) openTimer.current = window.setTimeout(() => setOpen(true), 600)
+        }}
+        onDragLeave={() => (setOver(null), window.clearTimeout(openTimer.current), (openTimer.current = undefined))}
+        onDrop={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const d = dragging
+          const z = dropZone(e)
+          setOver(null)
+          window.clearTimeout(openTimer.current)
+          openTimer.current = undefined
+          dragging = null
+          if (!d) return
+          if (d.kind === 'entry') dropEntry(entries, d.id, d.from, cat.id, e.ctrlKey).then(() => setOpen(true))
+          else dropFolder(categories, d.id, cat, z)
+        }}
+      >
+        {over === 'before' && <span className="pointer-events-none absolute -top-px right-1 left-4 h-0.5 rounded bg-accent" />}
+        {over === 'after' && <span className="pointer-events-none absolute right-1 -bottom-px left-4 h-0.5 rounded bg-accent" />}
         <button
           className={`text-faint hover:text-ink ${hasContent || depth === 0 ? '' : 'invisible'}`}
           onClick={() => setOpen((o) => !o)}
@@ -256,7 +360,18 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
             <TreeNode key={k.id} cat={k} depth={depth + 1} onEdit={onEdit} onAddChild={onAddChild} />
           ))}
           {direct.map((e) => (
-            <NavLink key={e.id} to={`/u/${universe.id}/e/${e.id}`} className={(a) => navCls(a) + ' !py-1 pl-5'}>
+            <NavLink
+              key={e.id}
+              to={`/u/${universe.id}/e/${e.id}`}
+              className={(a) => navCls(a) + ' !py-1 pl-5'}
+              draggable
+              onDragStart={(ev) => {
+                dragging = { kind: 'entry', id: e.id, from: cat.id }
+                ev.dataTransfer.effectAllowed = 'copyMove'
+                ev.dataTransfer.setData('text/plain', e.name)
+              }}
+              onDragEnd={() => (dragging = null)}
+            >
               <EntryAvatar entry={e} icon={entryIcon(e)} size="size-5" iconSize="size-3" rounded="rounded" />
               <span className="truncate">{e.name}</span>
               <Viewers entryId={e.id} />

@@ -10,7 +10,8 @@ new version over the old one keeps your universes.
 
 ## Releasing a new version
 
-1. Bump `version` in `package.json` (the desktop app reads it too) and commit.
+1. Add the release notes at the top of `CHANGELOG.md` (the app shows them after updating), bump
+   `version` in `package.json` (the desktop app reads it too) and commit.
 2. `git tag v0.2.0` then `git push origin main --tags`.
 3. GitHub Actions (`.github/workflows/release.yml`) builds the installer and publishes the release.
 

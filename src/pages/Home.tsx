@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router'
 import ThemeToggle from '../components/ThemeToggle'
 import { Confirm, Empty, timeAgo, UniverseMark } from '../components/ui'
 import UniverseForm from '../components/UniverseForm'
+import WhatsNew from '../components/WhatsNew'
 import { db, useQuery, type Universe, type UniverseExport } from '../data'
 import { openTextFile } from '../files'
 import { backUpUniverse } from '../history'
@@ -102,6 +103,8 @@ export default function Home() {
             </button>
           </div>
         </div>
+
+        <WhatsNew />
 
         {updates.update && (
           <div className="mb-5 flex items-center gap-3 rounded-lg border border-accent/30 bg-accent-soft px-3 py-2 text-sm text-accent-ink">

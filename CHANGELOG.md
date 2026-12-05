@@ -1,0 +1,24 @@
+# Changelog
+
+Providence shows the notes for every version newer than the one you last used, on the home screen
+after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
+
+## 0.1.4
+
+- Drag and drop in the sidebar: drag entries into other folders (hold Ctrl to keep them in both), drag folders into, above or below other folders, or onto empty space to make them top-level. Drag an entry onto Unfiled to take it out of its folder.
+- Fields save as you type and update live for everyone in a shared universe.
+- The Web keeps its layout, shared with everyone: new entries and connections only place the new node. Drag nodes to move them for everyone; the sparkles button tidies the whole web.
+- Other people's cursors point at the right place on the Web, World Map and Timeline whatever your zoom or scroll, and now show on the map.
+- The sidebar shows who is on Overview, Web, Timeline, World Map, Templates and History.
+- Eras fade out on the Timeline when zoomed too far out to read.
+- GIFs keep animating. Large images now sync to other people reliably.
+- The Share dialog lists everyone who has access.
+- This "What's new" panel.
+
+## 0.1.3
+
+- Install updates from inside the app.
+
+## 0.1.2
+
+- Entry history, galleries, Back navigation and universe images.
