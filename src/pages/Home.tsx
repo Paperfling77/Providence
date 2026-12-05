@@ -1,4 +1,4 @@
-import { Cloud, CloudDownload, Download, Pencil, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react'
+import { ArrowUpCircle, Cloud, CloudDownload, Download, Pencil, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ThemeToggle from '../components/ThemeToggle'
@@ -7,6 +7,7 @@ import UniverseForm from '../components/UniverseForm'
 import { db, useQuery, type Universe, type UniverseExport } from '../data'
 import { openTextFile } from '../files'
 import { backUpUniverse } from '../history'
+import { APP_VERSION, openExternal, RELEASES_REPO, useUpdateCheck } from '../updates'
 import { AccountButton, useProfile } from '../cloud/auth'
 import { supabase } from '../cloud/client'
 import { forgetShared, pullUniverse, sharedUniverses } from '../cloud/sync'
@@ -19,6 +20,7 @@ export default function Home() {
   const [deleting, setDeleting] = useState<Universe | null>(null)
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
   const me = useProfile()
+  const updates = useUpdateCheck()
   const [shared, setShared] = useState<Map<string, string>>(new Map())
   const [remote, setRemote] = useState<{ id: string; name: string; role: string }[]>([])
   const [opening, setOpening] = useState<string | null>(null)
@@ -76,6 +78,7 @@ export default function Home() {
             <Sparkles className="size-4.5" />
           </div>
           <span className="text-lg font-semibold tracking-tight">Providence</span>
+          <span className="text-xs text-faint">v{APP_VERSION}</span>
         </div>
         <div className="flex items-center gap-3">
           <ThemeToggle />
@@ -98,6 +101,19 @@ export default function Home() {
             </button>
           </div>
         </div>
+
+        {updates.update && (
+          <div className="mb-5 flex items-center gap-3 rounded-lg border border-accent/30 bg-accent-soft px-3 py-2 text-sm text-accent-ink">
+            <ArrowUpCircle className="size-4 shrink-0" />
+            <span>
+              <b>Providence {updates.update.version}</b> is available (you have {APP_VERSION}).
+            </span>
+            <button className="btn-primary ml-auto !py-1" onClick={() => openExternal(updates.update!.url)}>
+              <Download className="size-3.5" /> Download
+            </button>
+            <button className="text-xs underline" onClick={updates.dismiss}>Later</button>
+          </div>
+        )}
 
         {notice && (
           <div className={`mb-5 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${notice.error ? 'border-danger/30 bg-danger-soft text-danger' : 'border-accent/30 bg-accent-soft text-accent-ink'}`}>
@@ -171,6 +187,17 @@ export default function Home() {
             </div>
           ))}
         </div>
+        <footer className="mt-12 flex items-center gap-3 border-t border-line pt-4 text-xs text-faint">
+          Providence v{APP_VERSION}
+          <button className="hover:text-ink hover:underline" disabled={updates.checking} onClick={updates.check}>
+            {updates.checking ? 'Checking…' : 'Check for updates'}
+          </button>
+          {!updates.checking && updates.checked === 'none' && <span>You're up to date.</span>}
+          {!updates.checking && updates.checked === 'error' && <span>Couldn't reach GitHub.</span>}
+          <button className="ml-auto hover:text-ink hover:underline" onClick={() => openExternal(`https://github.com/${RELEASES_REPO}/releases`)}>
+            All releases
+          </button>
+        </footer>
       </main>
 
       {creating && (

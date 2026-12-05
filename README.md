@@ -2,6 +2,18 @@
 
 A desktop world builder: universes full of characters, locations and items, all linked together.
 
+## Download
+
+Get the latest Windows installer from the [Releases page](https://github.com/Paperfling77/Providence/releases/latest)
+(`Providence_x.y.z_x64-setup.exe`). Providence checks for new versions on its home screen; installing a
+new version over the old one keeps your universes.
+
+## Releasing a new version
+
+1. Bump `version` in `package.json` (the desktop app reads it too) and commit.
+2. `git tag v0.2.0` then `git push origin main --tags`.
+3. GitHub Actions (`.github/workflows/release.yml`) builds the installer and publishes the release.
+
 ## Run it
 Double-click **Start Providence.bat**. The first launch compiles the desktop shell (a few minutes);
 after that it opens in seconds.
