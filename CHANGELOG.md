@@ -3,22 +3,26 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
-## 0.1.4
+## 0.1.5
 
 - New Document template for lore, history and narrative: a wide reading page with an outline of its headings. Any template can use this layout (Templates → Layout).
 - Images in descriptions: use the image button, or paste or drop pictures straight into the text.
 - Audio on entries: add voice lines, music or ambience (up to 10 MB each) and play them on the entry.
 - Web addresses in descriptions are highlighted as links; click one to open it in your browser.
 - Editing / Viewing switch under the universe name. Viewing makes everything read-only and hides the editing buttons, so you can read without changing things by accident. People with view-only access are always in Viewing.
+- Safer shared universes across versions: an older copy can no longer erase details it doesn't understand, and if someone uses a newer Providence in a universe, older copies switch to viewing with a prompt to update.
+- The Web's Regenerate button finds a clear arrangement: related entries are grouped, lines cross as little as possible, and unlinked entries sit in a tidy grid underneath.
+
+## 0.1.4
+
 - Drag and drop in the sidebar: drag entries into other folders (hold Ctrl to keep them in both), drag folders into, above or below other folders, or onto empty space to make them top-level. Drag an entry onto Unfiled to take it out of its folder.
 - Fields save as you type and update live for everyone in a shared universe.
-- The Web keeps its layout, shared with everyone: new entries and connections only place the new node. Drag nodes to move them for everyone. **Regenerate** finds a clear arrangement: related entries are grouped, lines cross as little as possible, and unlinked entries sit in a tidy grid underneath.
+- The Web keeps its layout, shared with everyone: new entries and connections only place the new node. Drag nodes to move them for everyone. The sparkles button lays the whole web out again.
 - Other people's cursors point at the right place on the Web, World Map and Timeline whatever your zoom or scroll, and now show on the map.
 - The sidebar shows who is on Overview, Web, Timeline, World Map, Templates and History.
 - Eras fade out on the Timeline when zoomed too far out to read.
 - GIFs keep animating. Large images now sync to other people reliably.
 - The Share dialog lists everyone who has access.
-- Safer shared universes across versions: an older copy can no longer erase details it doesn't understand, and if someone uses a newer Providence in a universe, older copies switch to viewing with a prompt to update.
 - This "What's new" panel.
 
 ## 0.1.3
