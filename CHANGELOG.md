@@ -3,6 +3,10 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.10
+
+- Works with AI assistants: Claude can read, review, revise and build universes (for example from a lore document) through Providence's MCP tools. Changes appear in the open app within seconds, sync to shared universes, and a "Before AI changes" snapshot is saved first so you can roll back from History.
+
 ## 0.1.9
 
 - Fixed: people in a shared universe could stay invisible to each other (no avatar) if announcing where they were didn't go through the first time; the app now keeps trying, and re-announces every minute. Cursors send a little less often to leave room for this.

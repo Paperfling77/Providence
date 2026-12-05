@@ -42,7 +42,29 @@ export async function initStore(): Promise<DataStore> {
   const s = new SqlStore(runner, notify)
   await s.migrate()
   store = s
+  watchOutsideChanges(runner)
   return s
+}
+
+/**
+ * Other programs (the MCP server an AI assistant uses) change the database directly and bump
+ * _ping.v when they do. Seeing it change counts as a write: live queries refresh, and changes to
+ * shared universes get uploaded.
+ */
+function watchOutsideChanges(runner: Sql) {
+  let last: number | null = null
+  const check = async () => {
+    try {
+      const [r] = await runner.select<{ v: number }>('SELECT v FROM _ping WHERE id = 1')
+      const v = Number(r?.v ?? 0)
+      if (last !== null && v !== last) notify()
+      last = v
+    } catch {
+      /* table missing (older database) */
+    }
+  }
+  check()
+  window.setInterval(check, 1500)
 }
 
 export function db(): DataStore {

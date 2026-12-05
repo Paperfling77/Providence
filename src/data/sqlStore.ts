@@ -226,7 +226,13 @@ const MIGRATIONS: string[][] = [
     ...SYNC_TABLES.flatMap((t) => ['insert', 'update', 'delete'].map((op) => `DROP TRIGGER IF EXISTS sync_${t.tbl}_${op}`)),
     ...syncTriggers(),
   ],
+  // v21: a counter other programs (the MCP server for AI assistants) bump after changing the
+  // database, so the open app notices, refreshes and syncs the changes.
+  [`CREATE TABLE IF NOT EXISTS _ping (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)`, `INSERT OR IGNORE INTO _ping (id, v) VALUES (1, 0)`],
 ]
+
+/** The database version this code expects (number of migrations). */
+export const SCHEMA_VERSION = MIGRATIONS.length
 
 const now = () => new Date().toISOString()
 const uid = () => crypto.randomUUID()

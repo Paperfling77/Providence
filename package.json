@@ -12,7 +12,8 @@
     "desktop:build": "tauri build",
     "tauri": "tauri",
     "test": "vitest run",
-    "release-check": "node scripts/release-check.mjs"
+    "release-check": "node scripts/release-check.mjs",
+    "mcp:build": "tsc -p mcp && node scripts/build-mcp.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -43,6 +44,7 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.0",
     "@types/d3-force": "^3.0.10",
@@ -56,6 +58,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
-    "vitest": "^3.2.7"
+    "vitest": "^3.2.7",
+    "zod": "^4.6.7"
   }
 }

@@ -34,6 +34,25 @@ installer in `src-tauri/target/release/bundle`.
 The browser version (`npm run dev`) is on hold: the code still supports it, but Providence is used as a
 desktop app.
 
+## AI assistant (MCP)
+Providence includes an MCP server so Claude (Claude Code, or any MCP client) can review, revise and
+generate universes, e.g. "read this lore document and build the universe from it".
+
+- In Claude Code, opened in this folder, it's registered by `.mcp.json` (approve it when asked).
+  For other clients, run `node scripts/mcp.mjs` from this folder as a stdio MCP server.
+- It edits the same database the app uses (`%APPDATA%\com.crownapps.providence\providence.db`, or
+  `PROVIDENCE_DB`), through the app's own data code. The open app notices within a couple of
+  seconds, refreshes, and uploads changes to shared universes.
+- Before its first change to a universe in a session it saves a History snapshot named
+  "Before AI changes", so anything can be rolled back from the History page.
+- Tools: list_universes, get_universe, list_entries, get_entry, export_universe_text,
+  create_universe, create_template, add_fields, create_folder, create_entry, create_entries,
+  update_entry, delete_entry, connect_entries, add_era, add_event, take_snapshot.
+- Descriptions are Markdown: `@[Entry Name]` links an entry, `[text](@Entry Name)` links with your
+  own wording, `![caption](C:\path\picture.png)` adds a picture from a file.
+- Code: `mcp/server.ts` (tools), `src/mcp/markdown.ts` (Markdown ↔ descriptions). The launcher
+  rebuilds it when the code changes; `npm run mcp:build` type-checks and builds it by hand.
+
 ## Tests
 `npm test` runs the sync engine tests (`src/cloud/sync.test.ts`): a real SQLite database against a
 small in-memory stand-in for the Supabase server. Run them before releasing.
