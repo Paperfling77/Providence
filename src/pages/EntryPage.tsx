@@ -1,11 +1,14 @@
-import { Check, Crop, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
+import { Check, Crop, ImagePlus, Loader2, Trash2, X, History as HistoryIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { useProfile } from '../cloud/auth'
 import { PeerAvatars, useRoom } from '../cloud/presence'
 import { RoomYProvider } from '../cloud/yjsProvider'
+import BackButton from '../components/BackButton'
 import CategorySelect from '../components/CategorySelect'
 import Connections from '../components/Connections'
+import EntryHistory from '../components/EntryHistory'
+import Gallery from '../components/Gallery'
 import ImageCropper from '../components/ImageCropper'
 import RichEditor from '../components/RichEditor'
 import TraitPanel from '../components/TraitPanel'
@@ -16,11 +19,13 @@ import { useUniverse } from '../universeContext'
 export default function EntryPage() {
   const { eid = '' } = useParams()
   const { data: entry, loading } = useQuery((s) => s.getEntry(eid), [eid])
+  // Bumped after restoring an older version, so the editor reloads with the restored text.
+  const [rev, setRev] = useState(0)
   if (!entry) return loading ? null : <div className="p-10 text-muted">This entry no longer exists.</div>
-  return <EntryView key={entry.id} entry={entry} />
+  return <EntryView key={`${entry.id}:${rev}`} entry={entry} onRestored={() => setRev((r) => r + 1)} />
 }
 
-function EntryView({ entry }: { entry: Entry }) {
+function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void }) {
   const { universe, entries, entryIcon, entryKind } = useUniverse()
   const room = useRoom()
   const me = useProfile()
@@ -44,6 +49,7 @@ function EntryView({ entry }: { entry: Entry }) {
   const location = useLocation()
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [deleting, setDeleting] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
 
   const save = useCallback(
     async (patch: EntryPatch) => {
@@ -85,21 +91,28 @@ function EntryView({ entry }: { entry: Entry }) {
   }
 
   return (
+    <>
+    {/* Top bar: Back retraces the pages you've visited; folders, viewers, save status and delete. */}
+    <div className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface/90 px-6 py-2 text-sm text-muted backdrop-blur">
+      <BackButton />
+      <span className="mx-1 h-5 w-px bg-line" />
+      <CategorySelect entry={entry} save={save} />
+      <span className="ml-2">
+        <PeerAvatars entryId={entry.id} />
+      </span>
+      <span className="ml-auto flex items-center gap-1 text-xs text-faint">
+        {status === 'saving' && <><Loader2 className="size-3 animate-spin" /> Saving</>}
+        {status === 'saved' && <><Check className="size-3" /> Saved</>}
+      </span>
+      <button className="btn-ghost" title="This entry's history: see and restore earlier versions" onClick={() => setShowHistory(true)}>
+        <HistoryIcon className="size-4" />
+      </button>
+      <button className="btn-ghost hover:text-danger" title="Delete entry" onClick={() => setDeleting(true)}>
+        <Trash2 className="size-4" />
+      </button>
+    </div>
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-10 py-8 lg:grid-cols-[1fr_300px]">
       <div className="min-w-0">
-        <div className="mb-4 flex items-center gap-2 text-sm text-muted">
-          <CategorySelect entry={entry} save={save} />
-          <span className="ml-2">
-            <PeerAvatars entryId={entry.id} />
-          </span>
-          <span className="ml-auto flex items-center gap-1 text-xs text-faint">
-            {status === 'saving' && <><Loader2 className="size-3 animate-spin" /> Saving</>}
-            {status === 'saved' && <><Check className="size-3" /> Saved</>}
-          </span>
-          <button className="btn-ghost hover:text-danger" title="Delete entry" onClick={() => setDeleting(true)}>
-            <Trash2 className="size-4" />
-          </button>
-        </div>
 
         <div className="flex items-start gap-5">
           <div className="group relative shrink-0">
@@ -171,6 +184,8 @@ function EntryView({ entry }: { entry: Entry }) {
           />
           )}
         </div>
+
+        <Gallery entry={entry} save={save} />
       </div>
 
       <aside className="space-y-5">
@@ -178,6 +193,7 @@ function EntryView({ entry }: { entry: Entry }) {
         <Connections entry={entry} />
       </aside>
 
+      {showHistory && <EntryHistory entry={entry} onClose={() => setShowHistory(false)} onRestored={onRestored} />}
       {deleting && (
         <Confirm
           title={`Delete ${entry.name}?`}
@@ -191,6 +207,7 @@ function EntryView({ entry }: { entry: Entry }) {
         />
       )}
     </div>
+    </>
   )
 }
 

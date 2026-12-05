@@ -10,7 +10,7 @@ import CategoryForm from '../components/CategoryForm'
 import CommandPalette from '../components/CommandPalette'
 import TemplateChooser from '../components/TemplateChooser'
 import ThemeToggle from '../components/ThemeToggle'
-import { EntryAvatar, Icon } from '../components/ui'
+import { EntryAvatar, Icon, UniverseMark } from '../components/ui'
 import { db, useQuery, type Category } from '../data'
 import { UniverseContext, useUniverse, type UniverseCtx } from '../universeContext'
 
@@ -123,9 +123,7 @@ export default function UniverseLayout() {
               <ArrowLeft className="size-3.5" /> Universes
             </Link>
             <div className="flex items-center gap-2.5 px-1">
-              <div className="logo-gradient flex size-8 shrink-0 items-center justify-center rounded-lg text-white">
-                <Icon name={ctx.universe.icon} />
-              </div>
+              <UniverseMark universe={ctx.universe} />
               <div className="min-w-0 flex-1 truncate font-semibold">{ctx.universe.name}</div>
               <PeerAvatars max={3} />
             </div>

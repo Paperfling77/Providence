@@ -4,6 +4,7 @@ import type {
   Category,
   Era,
   Snapshot,
+  EntryVersion,
   EntryDate,
   MapInfo,
   MapPin,
@@ -179,6 +180,10 @@ const MIGRATIONS: string[][] = [
       label TEXT NOT NULL DEFAULT '', entry_count INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL)`,
     `CREATE INDEX _snapshots_universe ON _snapshots (universe_id, created_at)`,
   ],
+  // v14: universe cover images.
+  [`ALTER TABLE universes ADD COLUMN image TEXT`],
+  // v15: entry galleries (JSON list of { id, src, caption }).
+  [`ALTER TABLE entries ADD COLUMN gallery TEXT NOT NULL DEFAULT '[]'`],
 ]
 
 const now = () => new Date().toISOString()
@@ -191,6 +196,7 @@ const toUniverse = (r: Row): Universe => ({
   name: r.name as string,
   description: r.description as string,
   icon: r.icon as string,
+  image: (r.image as string) ?? null,
   createdAt: r.created_at as string,
   updatedAt: r.updated_at as string,
   entryCount: r.entry_count == null ? undefined : Number(r.entry_count),
@@ -212,6 +218,7 @@ const toEntry = (r: Row): Entry => ({
   ...toSummary(r),
   body: r.body ? (JSON.parse(r.body as string) as RichDoc) : null,
   fields: JSON.parse((r.fields as string) || '{}'),
+  gallery: JSON.parse((r.gallery as string) || '[]'),
   createdAt: r.created_at as string,
 })
 
@@ -437,12 +444,12 @@ export class SqlStore implements DataStore {
     return rows[0] ? toUniverse(rows[0]) : null
   }
 
-  async createUniverse(input: { name: string; description: string; icon: string }) {
+  async createUniverse(input: { name: string; description: string; icon: string; image?: string | null }) {
     const id = uid()
     const t = now()
     await this.sql.execute(
-      'INSERT INTO universes (id, name, description, icon, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [id, input.name, input.description, input.icon, t, t],
+      'INSERT INTO universes (id, name, description, icon, image, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [id, input.name, input.description, input.icon, input.image ?? null, t, t],
     )
     await this.seedTemplates(id)
     this.onChange()
@@ -452,7 +459,7 @@ export class SqlStore implements DataStore {
   async updateUniverse(id: string, patch: UniversePatch) {
     const sets: string[] = []
     const vals: unknown[] = []
-    for (const k of ['name', 'description', 'icon'] as const) {
+    for (const k of ['name', 'description', 'icon', 'image'] as const) {
       if (patch[k] !== undefined) {
         sets.push(`${k} = ?`)
         vals.push(patch[k])
@@ -583,6 +590,7 @@ export class SqlStore implements DataStore {
     if (patch.summary !== undefined) set('summary', patch.summary)
     if (patch.tags !== undefined) set('tags', JSON.stringify(patch.tags))
     if (patch.image !== undefined) set('image', patch.image)
+    if (patch.gallery !== undefined) set('gallery', JSON.stringify(patch.gallery))
     if (patch.templateId !== undefined) set('template_id', patch.templateId)
     let fields: FieldValues | undefined
     if (patch.fields !== undefined) {
@@ -1324,9 +1332,32 @@ export class SqlStore implements DataStore {
     if (!data) throw new Error('Snapshot not found.')
     const universeId = String(data.tables.universes[0].id)
     await this.createSnapshot(universeId, 'before-restore', 'Before rolling back')
+    await this.replaceContents(universeId, data)
+  }
 
-    // Clear the universe's contents (keeping the universe itself), then put the snapshot's rows back
-    // with their original ids so links from elsewhere (and the online copy, if shared) still match.
+  async replaceUniverse(universeId: string, data: UniverseExport) {
+    if (data?.format !== 'providence-universe' || !data.tables?.universes?.length) throw new Error("This file isn't a Providence universe export.")
+    const [{ user_version }] = await this.sql.select<{ user_version: number }>('PRAGMA user_version')
+    if (data.schema > Number(user_version)) throw new Error('This file was made by a newer version of Providence. Update the app and try again.')
+    await this.createSnapshot(universeId, 'before-restore', 'Before importing a file')
+    await this.replaceContents(universeId, data)
+  }
+
+  /**
+   * Clears a universe's contents (keeping the universe itself) and fills it from exported data.
+   * Data from this same universe keeps its ids (so links and shared copies still match); data from
+   * another universe gets fresh ids, with its universe id mapped onto this one.
+   */
+  private async replaceContents(universeId: string, data: UniverseExport) {
+    const fromId = String(data.tables.universes[0].id)
+    const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
+    const ids = new Map<string, string>([[fromId, universeId]])
+    if (fromId !== universeId) {
+      for (const rows of Object.values(data.tables))
+        for (const r of rows) for (const v of Object.values(r)) if (typeof v === 'string' && !v.startsWith('data:')) for (const m of v.match(UUID) ?? []) if (!ids.has(m)) ids.set(m, uid())
+    }
+    const remap = (v: unknown) => (fromId !== universeId && typeof v === 'string' && !v.startsWith('data:') ? v.replace(UUID, (m) => ids.get(m) ?? m) : v)
+
     for (const [t, where] of [...SqlStore.BACKUP_TABLES].reverse()) {
       if (t === 'universes') continue
       await this.sql.execute(`DELETE FROM ${t} WHERE ${where}`, [universeId])
@@ -1337,9 +1368,9 @@ export class SqlStore implements DataStore {
       for (const row of data.tables[t] ?? []) {
         const cols = Object.keys(row).filter((c) => known.get(t)!.has(c) && !(t === 'universes' && c === 'id'))
         if (t === 'universes') {
-          await this.sql.execute(`UPDATE universes SET ${cols.map((c) => `"${c}" = ?`).join(', ')} WHERE id = ?`, [...cols.map((c) => (c === 'updated_at' ? now() : row[c])), universeId])
+          await this.sql.execute(`UPDATE universes SET ${cols.map((c) => `"${c}" = ?`).join(', ')} WHERE id = ?`, [...cols.map((c) => (c === 'updated_at' ? now() : remap(row[c]))), universeId])
         } else {
-          await this.sql.execute(`INSERT INTO ${t} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, cols.map((c) => row[c]))
+          await this.sql.execute(`INSERT INTO ${t} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, cols.map((c) => remap(row[c])))
         }
       }
     }
@@ -1366,5 +1397,60 @@ export class SqlStore implements DataStore {
         [r.id, r.id, keepAuto],
       )
     }
+  }
+
+  // ---- Per-entry history (from universe snapshots) ----
+
+  /** An entry as stored in a snapshot, in the same shape the app uses. */
+  private entryFromSnapshot(data: UniverseExport, entryId: string): Entry | null {
+    const row = (data.tables.entries ?? []).find((r) => r.id === entryId)
+    if (!row) return null
+    const cats = (data.tables.entry_categories ?? []).filter((r) => r.entry_id === entryId).map((r) => String(r.category_id))
+    return toEntry({ ...row, cats: cats.join(',') })
+  }
+
+  async listEntryVersions(entryId: string) {
+    const current = await this.getEntry(entryId)
+    if (!current) return []
+    const sig = (e: Entry) => JSON.stringify([e.name, e.summary, e.body, e.tags, e.image, e.gallery, e.fields, e.templateId, [...e.categoryIds].sort()])
+    const snaps = await this.sql.select<{ id: string; created_at: string; reason: string; data: string }>(
+      'SELECT id, created_at, reason, data FROM _snapshots WHERE universe_id = ? ORDER BY created_at DESC',
+      [current.universeId],
+    )
+    const out: EntryVersion[] = []
+    let last = sig(current)
+    for (const s of snaps) {
+      const e = this.entryFromSnapshot(JSON.parse(s.data) as UniverseExport, entryId)
+      if (!e) continue
+      const k = sig(e)
+      if (k === last) continue // same as the next-newer version: not a separate version
+      last = k
+      out.push({ snapshotId: s.id, createdAt: s.created_at, reason: s.reason as Snapshot['reason'], entry: e })
+    }
+    return out
+  }
+
+  async restoreEntryVersion(entryId: string, snapshotId: string) {
+    const current = await this.getEntry(entryId)
+    const data = await this.getSnapshotData(snapshotId)
+    const old = data && this.entryFromSnapshot(data, entryId)
+    if (!current || !old) throw new Error('That version is no longer available.')
+    await this.createSnapshot(current.universeId, 'before-restore', `Before restoring ${current.name}`)
+    // Field values: put back the old ones and clear any added since.
+    const fields: FieldValues = { ...old.fields }
+    for (const k of Object.keys(current.fields)) if (!(k in fields)) fields[k] = null
+    // Only folders that still exist.
+    const cats = new Set((await this.listCategories(current.universeId)).map((c) => c.id))
+    await this.updateEntry(entryId, {
+      name: old.name,
+      summary: old.summary,
+      body: old.body,
+      tags: old.tags,
+      image: old.image,
+      gallery: old.gallery,
+      templateId: old.templateId,
+      categoryIds: old.categoryIds.filter((c) => cats.has(c)),
+      fields,
+    })
   }
 }

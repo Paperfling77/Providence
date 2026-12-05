@@ -1,11 +1,13 @@
-import { Download, Pencil, Plus, Users } from 'lucide-react'
+import { Download, History as HistoryIcon, Pencil, Plus, Upload, Users } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { tint } from '../components/ColorPicker'
-import { EntryAvatar, Icon, timeAgo } from '../components/ui'
+import { EntryAvatar, Icon, timeAgo, UniverseMark } from '../components/ui'
 import UniverseForm from '../components/UniverseForm'
 import ShareDialog from '../cloud/ShareDialog'
-import { db } from '../data'
+import { Modal } from '../components/ui'
+import { db, type UniverseExport } from '../data'
+import { openTextFile } from '../files'
 import { backUpUniverse } from '../history'
 import { useUniverse } from '../universeContext'
 
@@ -14,18 +16,32 @@ export default function Overview() {
   const [editing, setEditing] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const nav = useNavigate()
+  const [importing, setImporting] = useState<UniverseExport | null>(null)
+  const [importError, setImportError] = useState<string | null>(null)
+  const startImport = async () => {
+    const text = await openTextFile()
+    if (!text) return
+    try {
+      const data = JSON.parse(text) as UniverseExport
+      if (data?.format !== 'providence-universe') throw new Error("This file isn't a Providence universe export.")
+      setImportError(null)
+      setImporting(data)
+    } catch (e) {
+      setNotice(`Import failed: ${(e as Error).message}`)
+    }
+  }
   const recent = [...entries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8)
 
   return (
     <div className="mx-auto max-w-5xl px-10 py-10">
-      <div className="flex items-start gap-4">
-        <div className="logo-gradient flex size-14 shrink-0 items-center justify-center rounded-2xl text-white">
-          <Icon name={universe.icon} className="size-7" />
-        </div>
-        <div className="flex-1">
+      <div className="flex flex-wrap items-start gap-4">
+        <UniverseMark universe={universe} size="size-14" iconSize="size-7" rounded="rounded-2xl" />
+        <div className="min-w-56 flex-1">
           <h1 className="text-3xl font-semibold tracking-tight">{universe.name}</h1>
           <p className="mt-1 text-muted">{universe.description || 'No description yet.'}</p>
         </div>
+        <div className="flex flex-wrap justify-end gap-2">
         <button className="btn-secondary" onClick={() => setSharing(true)} title="Invite people to view or edit this universe with you">
           <Users className="size-3.5" /> Share
         </button>
@@ -36,9 +52,16 @@ export default function Overview() {
         >
           <Download className="size-3.5" /> Back up
         </button>
+        <button className="btn-secondary" onClick={startImport} title="Bring in a .providence.json file">
+          <Upload className="size-3.5" /> Import
+        </button>
+        <Link to={`/u/${universe.id}/history`} className="btn-secondary" title="Snapshots of this universe over time">
+          <HistoryIcon className="size-3.5" /> History
+        </Link>
         <button className="btn-secondary" onClick={() => setEditing(true)}>
           <Pencil className="size-3.5" /> Edit
         </button>
+        </div>
       </div>
 
       {notice && (
@@ -89,6 +112,53 @@ export default function Overview() {
         <p className="text-sm text-faint">Nothing yet. Use the + buttons to add your first entry.</p>
       )}
 
+      {importing && (
+        <Modal title={`Import “${importing.name}”`} onClose={() => setImporting(null)}>
+          <p className="-mt-2 mb-4 text-sm text-muted">
+            {importing.tables.entries?.length ?? 0} entries, saved {new Date(importing.exportedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.
+            What should happen with it?
+          </p>
+          <div className="space-y-2">
+            <button
+              className="card flex w-full items-start gap-3 p-3 text-left hover:border-accent/50"
+              onClick={async () => {
+                try {
+                  const id = await db().importUniverse(importing)
+                  setImporting(null)
+                  nav(`/u/${id}`)
+                } catch (e) {
+                  setImportError((e as Error).message)
+                }
+              }}
+            >
+              <Plus className="mt-0.5 size-4 text-accent" />
+              <span>
+                <span className="block text-sm font-medium">Add it as a new universe</span>
+                <span className="block text-xs text-muted">{universe.name} stays as it is.</span>
+              </span>
+            </button>
+            <button
+              className="card flex w-full items-start gap-3 p-3 text-left hover:border-danger/50"
+              onClick={async () => {
+                try {
+                  await db().replaceUniverse(universe.id, importing)
+                  setImporting(null)
+                  setNotice(`${universe.name} was replaced with the imported file. The previous version is in History.`)
+                } catch (e) {
+                  setImportError((e as Error).message)
+                }
+              }}
+            >
+              <Upload className="mt-0.5 size-4 text-danger" />
+              <span>
+                <span className="block text-sm font-medium">Replace {universe.name} with it</span>
+                <span className="block text-xs text-muted">Everything in {universe.name} is replaced. A snapshot is taken first, so you can undo this from History.</span>
+              </span>
+            </button>
+          </div>
+          {importError && <p className="mt-3 text-sm text-danger">{importError}</p>}
+        </Modal>
+      )}
       {sharing && <ShareDialog universe={universe} onClose={() => setSharing(false)} />}
       {editing && <UniverseForm initial={universe} onClose={() => setEditing(false)} onSave={(v) => db().updateUniverse(universe.id, v)} />}
     </div>

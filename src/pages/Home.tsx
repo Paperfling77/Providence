@@ -2,7 +2,7 @@ import { ArrowUpCircle, Cloud, CloudDownload, Download, Pencil, Plus, Sparkles, 
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import ThemeToggle from '../components/ThemeToggle'
-import { Confirm, Empty, Icon, timeAgo } from '../components/ui'
+import { Confirm, Empty, timeAgo, UniverseMark } from '../components/ui'
 import UniverseForm from '../components/UniverseForm'
 import { db, useQuery, type Universe, type UniverseExport } from '../data'
 import { openTextFile } from '../files'
@@ -154,10 +154,14 @@ export default function Home() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {universes?.map((u) => (
             <div key={u.id} className="card group relative transition hover:border-accent/50">
+              {/* With an image, it becomes the card's cover; otherwise the icon tile. */}
+              {u.image && <img src={u.image} alt="" className="h-32 w-full rounded-t-xl object-cover" />}
               <Link to={`/u/${u.id}`} className="block p-5">
-                <div className="logo-gradient mb-4 flex size-11 items-center justify-center rounded-xl text-white">
-                  <Icon name={u.icon} className="size-5.5" />
-                </div>
+                {!u.image && (
+                  <div className="mb-4">
+                    <UniverseMark universe={u} size="size-11" iconSize="size-5.5" rounded="rounded-xl" />
+                  </div>
+                )}
                 <div className="flex items-center gap-1.5 font-semibold">
                   {u.name}
                   {shared.has(u.id) && (

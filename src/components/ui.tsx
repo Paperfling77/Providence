@@ -184,3 +184,23 @@ export function timeAgo(iso: string) {
   if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`
   return new Date(iso).toLocaleDateString()
 }
+
+/** A universe's picture: its uploaded image, or its icon on the gradient tile. */
+export function UniverseMark({
+  universe,
+  size = 'size-8',
+  iconSize = 'size-4',
+  rounded = 'rounded-lg',
+}: {
+  universe: { icon: string; image?: string | null }
+  size?: string
+  iconSize?: string
+  rounded?: string
+}) {
+  if (universe.image) return <img src={universe.image} alt="" className={`${size} ${rounded} shrink-0 object-cover`} />
+  return (
+    <div className={`logo-gradient ${size} ${rounded} flex shrink-0 items-center justify-center text-white`}>
+      <Icon name={universe.icon} className={iconSize} />
+    </div>
+  )
+}

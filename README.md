@@ -14,16 +14,18 @@ new version over the old one keeps your universes.
 2. `git tag v0.2.0` then `git push origin main --tags`.
 3. GitHub Actions (`.github/workflows/release.yml`) builds the installer and publishes the release.
 
-## Run it
-Double-click **Start Providence.bat**. The first launch compiles the desktop shell (a few minutes);
-after that it opens in seconds.
+## Run it (from the source code)
+Double-click **Start Providence.bat**. It opens the Providence desktop app. If the code changed since the
+last build it rebuilds first (the very first build takes several minutes; later ones are quicker and only
+happen after changes). Nothing else needs to be running.
 
 Needs Node.js 20+ and Rust (`winget install Rustlang.Rustup`) plus the Visual Studio C++ build tools.
 
-Other commands:
-- `npm run desktop` — the desktop app (same as the .bat)
-- `npm run dev` — browser-only preview at http://localhost:5180 (data kept in the browser, separate from the desktop app's)
-- `npm run desktop:build` — build an installer in `src-tauri/target/release/bundle`
+For development: `npm run desktop` runs the app with live reloading. `npm run desktop:build` builds the
+installer in `src-tauri/target/release/bundle`.
+
+The browser version (`npm run dev`) is on hold: the code still supports it, but Providence is used as a
+desktop app.
 
 ## Where data lives
 One SQLite file, `providence.db`, in `%APPDATA%\com.crownapps.providence\`. Back it up by copying that file.

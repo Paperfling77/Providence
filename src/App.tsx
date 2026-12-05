@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { HashRouter, Route, Routes } from 'react-router'
+import { useBack, useTrackPages } from './navHistory'
 import CategoryPage from './pages/CategoryPage'
 import EntryPage from './pages/EntryPage'
 import Home from './pages/Home'
@@ -14,6 +16,7 @@ import WorldMap from './pages/WorldMap'
 export default function App() {
   return (
     <HashRouter>
+      <PageTracker />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/u/:uid" element={<UniverseLayout />}>
@@ -30,4 +33,25 @@ export default function App() {
       </Routes>
     </HashRouter>
   )
+}
+
+/** Remembers visited pages for Back; the mouse's back button and Alt+Left also go back. */
+function PageTracker() {
+  useTrackPages()
+  const { back } = useBack()
+  useEffect(() => {
+    const onMouse = (e: MouseEvent) => {
+      if (e.button === 3) (e.preventDefault(), back())
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === 'ArrowLeft') (e.preventDefault(), back())
+    }
+    window.addEventListener('mouseup', onMouse)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mouseup', onMouse)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [back])
+  return null
 }

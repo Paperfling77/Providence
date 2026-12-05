@@ -4,7 +4,9 @@ export interface Universe {
   id: string
   name: string
   description: string
-  icon: string // a key in src/icons.ts
+  icon: string
+  /** Cover image (data URL); shown instead of the icon when set. */
+  image: string | null // a key in src/icons.ts
   createdAt: string
   updatedAt: string
   entryCount?: number
@@ -85,8 +87,16 @@ export interface Entry {
   body: RichDoc | null
   tags: string[]
   image: string | null // data URL
+  /** Extra pictures shown in the entry's gallery. */
+  gallery: GalleryImage[]
   createdAt: string
   updatedAt: string
+}
+
+export interface GalleryImage {
+  id: string
+  src: string // data URL
+  caption: string
 }
 
 export type EntrySummary = Pick<Entry, 'id' | 'universeId' | 'categoryIds' | 'templateId' | 'name' | 'summary' | 'tags' | 'image' | 'updatedAt'>
@@ -115,7 +125,7 @@ export interface LinkView {
 }
 
 /** `fields` is merged into the existing values; set a key to null to clear it. */
-export type EntryPatch = Partial<Pick<Entry, 'name' | 'summary' | 'body' | 'tags' | 'image' | 'categoryIds' | 'templateId' | 'fields'>>
+export type EntryPatch = Partial<Pick<Entry, 'name' | 'summary' | 'body' | 'tags' | 'image' | 'gallery' | 'categoryIds' | 'templateId' | 'fields'>>
 export type TraitPatch = Partial<Pick<Trait, 'name' | 'icon' | 'color' | 'description'>>
 export type FieldPatch = Partial<Pick<FieldDef, 'name' | 'kind' | 'unit' | 'choices' | 'refCategoryId' | 'refTemplateId' | 'refTemplateIds' | 'multiple' | 'range' | 'sort'>>
 export type CategoryPatch = Partial<Pick<Category, 'name' | 'singular' | 'icon' | 'parentId' | 'defaultTemplateId' | 'sort'>>
@@ -194,10 +204,18 @@ export interface Snapshot {
   size: number // bytes of the stored copy
 }
 
+/** How an entry looked in one snapshot (for per-entry history). */
+export interface EntryVersion {
+  snapshotId: string
+  createdAt: string
+  reason: Snapshot['reason']
+  entry: Entry
+}
+
 export type EraPatch = Partial<Omit<Era, 'id' | 'universeId'>>
 export type TimelineEventPatch = Partial<Omit<TimelineEvent, 'id' | 'universeId'>>
 
-export type UniversePatch = Partial<Pick<Universe, 'name' | 'description' | 'icon'>>
+export type UniversePatch = Partial<Pick<Universe, 'name' | 'description' | 'icon' | 'image'>>
 
 /** The templates an entry/ingredients field accepts (empty = any). */
 export function allowedTemplates(f: Pick<FieldDef, 'refTemplateIds' | 'refTemplateId'>): string[] {
