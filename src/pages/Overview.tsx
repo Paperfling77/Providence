@@ -1,4 +1,4 @@
-import { Download, History as HistoryIcon, Pencil, Plus, Upload, Users } from 'lucide-react'
+import { Download, History as HistoryIcon, LayoutTemplate, Pencil, Plus, Upload, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { tint } from '../components/ColorPicker'
@@ -109,7 +109,21 @@ export default function Overview() {
           ))}
         </div>
       ) : (
-        <p className="text-sm text-faint">Nothing yet. Use the + buttons to add your first entry.</p>
+        <div className="card edit-only max-w-xl p-5">
+          <h3 className="font-semibold">An empty universe</h3>
+          <p className="mt-1 text-sm text-muted">
+            Start with templates (the kinds of things in your world, like Character or Faction, with their fields), make folders in the sidebar to
+            organise, or just write a first entry.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link to={`/u/${universe.id}/templates`} className="btn-primary">
+              <LayoutTemplate className="size-4" /> Set up templates
+            </Link>
+            <button className="btn-secondary" onClick={() => newEntry(null)}>
+              <Plus className="size-4" /> New entry
+            </button>
+          </div>
+        </div>
       )}
 
       {importing && (

@@ -437,10 +437,10 @@ async function addFields(ctx: Ctx, t: Trait, fields: z.infer<typeof FieldSpec>[]
   }
 }
 
-tool('create_universe', 'Creates a new, empty universe (with the starter templates and folders).', { name: z.string(), description: z.string().optional() }, async ({ name, description }) => {
+tool('create_universe', 'Creates a new, empty universe (no templates or folders yet).', { name: z.string(), description: z.string().optional() }, async ({ name, description }) => {
   const u = await store.createUniverse({ name, description: description ?? '', icon: 'globe' })
   snapshotted.add(u.id) // nothing to protect yet
-  return `Created universe "${u.name}" (id ${u.id}). It starts with templates: ${(await store.listTraits(u.id)).map((t) => t.name).join(', ')}.`
+  return `Created universe "${u.name}" (id ${u.id}). It starts empty: create the templates and folders it needs (create_template, create_folder), then entries.`
 })
 
 tool(

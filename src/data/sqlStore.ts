@@ -514,11 +514,12 @@ export class SqlStore implements DataStore {
   async createUniverse(input: { name: string; description: string; icon: string; image?: string | null }) {
     const id = uid()
     const t = now()
+    // New universes start empty: no starter templates or folders (templates_seeded = 1 so they're
+    // never added later either).
     await this.sql.execute(
-      'INSERT INTO universes (id, name, description, icon, image, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO universes (id, name, description, icon, image, created_at, updated_at, templates_seeded) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
       [id, input.name, input.description, input.icon, input.image ?? null, t, t],
     )
-    await this.seedTemplates(id)
     this.onChange()
     return (await this.getUniverse(id))!
   }
