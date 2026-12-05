@@ -3,6 +3,11 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.6
+
+- Fixed: in shared universes, GIFs, images and sounds you added could vanish a few seconds later. Changes now sync piece by piece, so someone else's edit to the same entry no longer undoes yours.
+- Copies of Providence older than the newest one used in a shared universe can no longer upload changes (they could undo newer edits). Everyone should update to 0.1.6.
+
 ## 0.1.5
 
 - New Document template for lore, history and narrative: a wide reading page with an outline of its headings. Any template can use this layout (Templates → Layout).

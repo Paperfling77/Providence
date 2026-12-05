@@ -200,3 +200,28 @@ begin
   return cur;
 end $$;
 grant execute on function pv_version_num(text), pv_note_version(uuid, text) to authenticated;
+
+-- ---------- sync level 2 (Providence 0.1.6+) ----------
+-- Uploads say which app version sent them. Once someone has opened a universe with a newer
+-- version, uploads from older copies are refused: they send whole rows and would undo newer
+-- edits (e.g. wipe a just-added image). Those copies are shown as view-only until updated.
+alter table pv_rows add column if not exists client_version text;
+
+create or replace function pv_rows_keep_fields() returns trigger
+language plpgsql as $$
+declare newest text;
+begin
+  select app_version into newest from pv_universes where id = new.universe_id;
+  if pv_version_num(coalesce(new.client_version, '0')) < pv_version_num(coalesce(newest, '0')) then
+    raise exception 'Providence % is out of date for this universe (it uses %). Update to keep editing.', coalesce(new.client_version, 'older'), newest
+      using errcode = 'P0001';
+  end if;
+  if tg_op = 'UPDATE' then new.data = old.data || new.data; end if;
+  return new;
+end $$;
+drop trigger if exists pv_rows_keep_fields on pv_rows;
+create trigger pv_rows_keep_fields before insert or update on pv_rows for each row execute function pv_rows_keep_fields();
+
+-- Lets the app know which of these server features are set up.
+create or replace function pv_sync_level() returns int language sql immutable as $$ select 2 $$;
+grant execute on function pv_sync_level() to authenticated;

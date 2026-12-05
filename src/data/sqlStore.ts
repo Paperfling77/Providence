@@ -194,6 +194,9 @@ const MIGRATIONS: string[][] = [
   ],
   // v17: audio clips on entries; template layouts (document templates for long-form lore).
   [`ALTER TABLE entries ADD COLUMN audio TEXT NOT NULL DEFAULT '[]'`, `ALTER TABLE traits ADD COLUMN layout TEXT NOT NULL DEFAULT 'standard'`],
+  // v18: what each shared row looked like when last in step with the server (a hash per column),
+  // so uploads send only what changed and incoming changes don't overwrite unsent edits.
+  [`CREATE TABLE _synced (universe_id TEXT NOT NULL, tbl TEXT NOT NULL, key TEXT NOT NULL, hashes TEXT NOT NULL, PRIMARY KEY (universe_id, tbl, key))`],
 ]
 
 const now = () => new Date().toISOString()
