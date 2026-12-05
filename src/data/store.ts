@@ -4,6 +4,7 @@ import type {
   Snapshot,
   EntryVersion,
   EntryDate,
+  EntryPlace,
   MapInfo,
   MapPin,
   EraPatch,
@@ -84,6 +85,7 @@ export interface DataStore {
   listEvents(universeId: string): Promise<TimelineEvent[]>
   /** Every filled-in Date field, for putting entries on the timeline automatically. */
   listEntryDates(universeId: string): Promise<EntryDate[]>
+  listEntryPlaces(universeId: string): Promise<EntryPlace[]>
   createEvent(universeId: string, input: Omit<TimelineEvent, 'id' | 'universeId'>): Promise<TimelineEvent>
   updateEvent(id: string, patch: TimelineEventPatch): Promise<void>
   deleteEvent(id: string): Promise<void>

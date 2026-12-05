@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Minus, Plus, Settings2, X } from 'lucide-react'
+import { Check, ChevronDown, Map as MapIcon, Minus, Plus, Settings2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { allowedTemplates, type Entry, type EntryPatch, type FieldDef, type Ingredient } from '../data'
@@ -68,6 +68,8 @@ export default function TraitPanel({ entry, save }: { entry: Entry; save: Save }
 
 function FieldInput({ def, entry, value, onChange }: { def: FieldDef; entry: Entry; value: unknown; onChange: (v: unknown) => void }) {
   const label = <span className="mb-0.5 block text-xs font-medium text-muted">{def.name}</span>
+  const { universe, traits } = useUniverse()
+  const placeTemplates = traits.filter((t) => t.isPlace).map((t) => t.id)
 
   if (def.multiple && (def.kind === 'entry' || def.kind === 'text' || def.kind === 'number')) {
     // Older single values become a one-item list.
@@ -156,6 +158,19 @@ function FieldInput({ def, entry, value, onChange }: { def: FieldDef; entry: Ent
         <div>
           {label}
           <EntryRef id={(value as string) ?? null} typeId={allowedTemplates(def).length ? null : def.refCategoryId} templateIds={allowedTemplates(def)} self={entry.id} onChange={onChange} />
+        </div>
+      )
+    case 'location':
+      // A place (an entry of a "place" template). The entry then shows up on that place's map.
+      return (
+        <div>
+          {label}
+          <EntryRef id={(value as string) ?? null} typeId={null} templateIds={placeTemplates} self={entry.id} onChange={onChange} />
+          {typeof value === 'string' && value && (
+            <Link to={`/u/${universe.id}/map/${value}`} className="mt-1 inline-flex items-center gap-1 text-xs text-accent-ink hover:underline">
+              <MapIcon className="size-3" /> Open its map
+            </Link>
+          )}
         </div>
       )
     case 'date':

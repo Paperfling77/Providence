@@ -1,6 +1,6 @@
-import { Check, Crop, ImagePlus, Loader2, Trash2, X, History as HistoryIcon } from 'lucide-react'
+import { Check, Crop, ImagePlus, Loader2, Map as MapIcon, Trash2, X, History as HistoryIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useProfile } from '../cloud/auth'
 import { PeerAvatars, useRoom } from '../cloud/presence'
 import { RoomYProvider } from '../cloud/yjsProvider'
@@ -114,6 +114,11 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
         {status === 'saving' && <><Loader2 className="size-3 animate-spin" /> Saving</>}
         {status === 'saved' && <><Check className="size-3" /> Saved</>}
       </span>
+      {template?.isPlace && (
+        <Link to={`/u/${universe.id}/map/${entry.id}`} className="btn-ghost" title={`${entry.name}'s map`}>
+          <MapIcon className="size-4" />
+        </Link>
+      )}
       <button className="btn-ghost" title="This entry's history: see and restore earlier versions" onClick={() => setShowHistory(true)}>
         <HistoryIcon className="size-4" />
       </button>

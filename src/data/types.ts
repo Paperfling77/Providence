@@ -16,7 +16,7 @@ export interface Universe {
 export type RichDoc = { type: 'doc'; content?: unknown[] }
 
 /** What kind of value a custom field holds. */
-export type FieldKind = 'text' | 'number' | 'boolean' | 'select' | 'multiselect' | 'entry' | 'ingredients' | 'date'
+export type FieldKind = 'text' | 'number' | 'boolean' | 'select' | 'multiselect' | 'entry' | 'ingredients' | 'date' | 'location'
 
 export interface FieldDef {
   id: string
@@ -53,6 +53,8 @@ export interface Trait {
   sort: number
   /** 'document' = long-form writing (lore, narrative): a reading layout without the fields panel. */
   layout: TemplateLayout
+  /** Entries of this template are places: they can have their own map and are offered for pinning. */
+  isPlace: boolean
   fields: FieldDef[]
 }
 export type TemplateLayout = 'standard' | 'document'
@@ -137,7 +139,7 @@ export interface LinkView {
 
 /** `fields` is merged into the existing values; set a key to null to clear it. */
 export type EntryPatch = Partial<Pick<Entry, 'name' | 'summary' | 'body' | 'tags' | 'image' | 'gallery' | 'audio' | 'categoryIds' | 'templateId' | 'fields'>>
-export type TraitPatch = Partial<Pick<Trait, 'name' | 'icon' | 'color' | 'description' | 'layout'>>
+export type TraitPatch = Partial<Pick<Trait, 'name' | 'icon' | 'color' | 'description' | 'layout' | 'isPlace'>>
 export type FieldPatch = Partial<Pick<FieldDef, 'name' | 'kind' | 'unit' | 'choices' | 'refCategoryId' | 'refTemplateId' | 'refTemplateIds' | 'multiple' | 'range' | 'sort'>>
 export type CategoryPatch = Partial<Pick<Category, 'name' | 'singular' | 'icon' | 'parentId' | 'defaultTemplateId' | 'sort'>>
 /** A period on the timeline. Eras nest (Third Age › Goblin Wars) via parentId. Times are calendar ticks. */
@@ -195,6 +197,13 @@ export interface UniverseExport {
 }
 
 /** A date filled into an entry's Date field; shown on the timeline automatically. */
+/** Where an entry is, from a Location field (it then belongs on that place's map). */
+export interface EntryPlace {
+  entryId: string
+  placeId: string
+  fieldName: string
+}
+
 export interface EntryDate {
   entryId: string
   fieldId: string

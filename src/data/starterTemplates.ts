@@ -22,6 +22,7 @@ export interface StarterTrait {
   color?: string
   description: string
   layout?: 'document'
+  place?: boolean
   fields: StarterField[]
 }
 
@@ -37,11 +38,12 @@ export const STARTER_TRAITS: StarterTrait[] = [
       { name: 'Species', kind: 'text' },
       { name: 'Age', kind: 'number' },
       { name: 'Status', kind: 'select', choices: ['Alive', 'Dead', 'Missing', 'Unknown'] },
-      { name: 'Home', kind: 'entry', refTemplate: 'location' },
+      { name: 'Home', kind: 'location' },
     ],
   },
   {
     key: 'location',
+    place: true,
     color: '#d946ef',
     name: 'Location',
     icon: 'map-pin',

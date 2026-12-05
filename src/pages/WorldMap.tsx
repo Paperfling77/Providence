@@ -23,8 +23,13 @@ export default function WorldMap() {
 
   const { data } = useQuery(
     async (s) => {
-      const [map, pins, owners] = await Promise.all([s.getMap(universe.id, owner), s.listPins(universe.id, owner), s.listMapOwners(universe.id)])
-      return { map, pins, owners: new Set(owners) }
+      const [map, pins, owners, places] = await Promise.all([
+        s.getMap(universe.id, owner),
+        s.listPins(universe.id, owner),
+        s.listMapOwners(universe.id),
+        s.listEntryPlaces(universe.id),
+      ])
+      return { map, pins, owners: new Set(owners), places }
     },
     [universe.id, owner],
   )
@@ -152,15 +157,27 @@ export default function WorldMap() {
   }
 
   // ---- placeable entries ----
-  // Locations are entries using the "Location" template.
-  const locationTemplate = traits.find((t) => t.name.toLowerCase() === 'location')
+  // Places are entries whose template is marked "These are places" (Templates page).
+  const placeTemplates = new Set(traits.filter((t) => t.isPlace).map((t) => t.id))
+  const isPlace = (e: { id: string; templateId: string | null }) => !!e.templateId && placeTemplates.has(e.templateId)
+  const canEnter = (e: { id: string; templateId: string | null }) => !!data?.owners.has(e.id) || isPlace(e)
   const pinnedHere = new Set((data?.pins ?? []).map((p) => p.entryId))
-  const candidates = useMemo(() => {
-    const only = !allEntries && locationTemplate ? locationTemplate.id : null
+  // Entries whose Location field says they're here, but that aren't pinned on this map yet.
+  const locatedHere = useMemo(() => {
+    if (owner === 'world') return []
+    const ids = new Set((data?.places ?? []).filter((p) => p.placeId === owner).map((p) => p.entryId))
     const f = q.toLowerCase()
-    return entries.filter((e) => e.id !== owner && !pinnedHere.has(e.id) && (!only || e.templateId === only) && e.name.toLowerCase().includes(f))
+    return entries.filter((e) => ids.has(e.id) && !pinnedHere.has(e.id) && e.name.toLowerCase().includes(f))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries, allEntries, locationTemplate, q, data?.pins, owner])
+  }, [entries, data?.places, data?.pins, owner, q])
+  const candidates = useMemo(() => {
+    const here = new Set(locatedHere.map((e) => e.id))
+    const f = q.toLowerCase()
+    return entries.filter(
+      (e) => e.id !== owner && !pinnedHere.has(e.id) && !here.has(e.id) && (allEntries || !placeTemplates.size || isPlace(e)) && e.name.toLowerCase().includes(f),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entries, allEntries, traits, q, data?.pins, owner, locatedHere])
 
   const goInside = (entryId: string) => nav(`/u/${universe.id}/map/${entryId}`, { state: { trail: [...trail, owner] } })
   const crumbName = (o: string) => (o === 'world' ? 'World' : (entryById.get(o)?.name ?? '?'))
@@ -254,7 +271,7 @@ export default function WorldMap() {
                   // The pin's point (bottom of the stem: 40px head + 8px stem) sits exactly on the spot.
                   style={{ left: at.x * view.k + view.x, top: at.y * view.k + view.y, transform: 'translate(-50%, -48px)', zIndex: selected === p.id ? 5 : 1 }}
                   onPointerDown={(ev) => onPinDown(ev, p)}
-                  onDoubleClick={() => goInside(e.id)}
+                  onDoubleClick={() => canEnter(e) && goInside(e.id)}
                 >
                   <div className="flex flex-col items-center">
                     <div className={`rounded-full border-2 bg-surface p-0.5 shadow-card ${selected === p.id ? 'ring-4 ring-accent/30' : ''}`} style={{ borderColor: color }}>
@@ -276,7 +293,7 @@ export default function WorldMap() {
               entry={selEntry}
               kind={entryKind(selEntry)}
               at={{ x: selPin.x * view.k + view.x, y: selPin.y * view.k + view.y }}
-              hasMap={!!data?.owners.has(selEntry.id)}
+              hasMap={canEnter(selEntry)}
               onOpen={() => nav(`/u/${universe.id}/e/${selEntry.id}`)}
               onInside={() => goInside(selEntry.id)}
               onRemove={() => (db().removePin(selPin.id), setSelected(null))}
@@ -291,7 +308,7 @@ export default function WorldMap() {
           )}
           {!data?.pins.length && !placing && (
             <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-lg bg-surface/90 px-3 py-2 text-sm text-muted shadow-card">
-              Drag a location from the right onto the map, or click one and then click the map.
+              Drag a place from the right onto the map, or click one and then click the map.
             </div>
           )}
         </div>
@@ -307,10 +324,26 @@ export default function WorldMap() {
           </div>
           <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-muted">
             <input type="checkbox" checked={allEntries} onChange={(e) => setAllEntries(e.target.checked)} className="accent-[var(--accent)]" />
-            Show all entries, not only Locations
+            Show all entries, not only places
           </label>
         </div>
         <div className="flex-1 overflow-y-auto p-2">
+          {locatedHere.length > 0 && (
+            <>
+              <div className="label px-2" title="Their Location field says they're here">Located here, not placed yet</div>
+              {locatedHere.map((e) => (
+                <EntryRow
+                  key={e.id}
+                  entry={e}
+                  icon={entryIcon(e)}
+                  active={placing === e.id}
+                  onClick={() => editing && setPlacing(placing === e.id ? null : e.id)}
+                  draggable={editing}
+                />
+              ))}
+              <div className="label mt-4 px-2">Other entries</div>
+            </>
+          )}
           {candidates.map((e) => (
             <EntryRow
               key={e.id}
@@ -332,7 +365,7 @@ export default function WorldMap() {
                 return (
                   <div key={p.id} className="group flex items-center">
                     <EntryRow entry={e} icon={entryIcon(e)} active={selected === p.id} onClick={() => setSelected(p.id)} />
-                    {data.owners.has(e.id) && (
+                    {canEnter(e) && (
                       <button className="btn-ghost !p-1" title="Go inside" onClick={() => goInside(e.id)}>
                         <LogIn className="size-3.5" />
                       </button>

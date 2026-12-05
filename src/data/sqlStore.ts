@@ -6,6 +6,7 @@ import type {
   Snapshot,
   EntryVersion,
   EntryDate,
+  EntryPlace,
   MapInfo,
   MapPin,
   EraPatch,
@@ -197,6 +198,8 @@ const MIGRATIONS: string[][] = [
   // v18: what each shared row looked like when last in step with the server (a hash per column),
   // so uploads send only what changed and incoming changes don't overwrite unsent edits.
   [`CREATE TABLE _synced (universe_id TEXT NOT NULL, tbl TEXT NOT NULL, key TEXT NOT NULL, hashes TEXT NOT NULL, PRIMARY KEY (universe_id, tbl, key))`],
+  // v19: templates whose entries are places (own maps, pinning); was "the template named Location".
+  [`ALTER TABLE traits ADD COLUMN is_place INTEGER NOT NULL DEFAULT 0`, `UPDATE traits SET is_place = 1 WHERE lower(name) = 'location'`],
 ]
 
 const now = () => new Date().toISOString()
@@ -273,6 +276,7 @@ const toCategory = (r: Row): Category => ({
 
 /** Entry ids referenced by an entry/ingredients field value. */
 function fieldRefs(def: FieldDef, value: unknown): string[] {
+  if (def.kind === 'location') return typeof value === 'string' ? [value] : []
   if (def.kind === 'entry') {
     if (typeof value === 'string') return [value]
     if (Array.isArray(value)) return value.filter((x): x is string => typeof x === 'string')
@@ -414,6 +418,7 @@ export class SqlStore implements DataStore {
       // The color column arrives in a later migration than this seed step may run in; v8 fills it then.
       if (t.color) await this.sql.execute('UPDATE traits SET color = ? WHERE id = ?', [t.color, id]).catch(() => {})
       if (t.layout) await this.sql.execute('UPDATE traits SET layout = ? WHERE id = ?', [t.layout, id]).catch(() => {})
+      if (t.place) await this.sql.execute('UPDATE traits SET is_place = 1 WHERE id = ?', [id]).catch(() => {})
       for (const [j, f] of t.fields.entries()) {
         const options = { unit: f.unit, choices: f.choices, multiple: f.multiple, refTemplateKey: f.refTemplate }
         await this.sql.execute('INSERT INTO field_defs (id, trait_id, name, kind, options, sort) VALUES (?, ?, ?, ?, ?, ?)', [
@@ -961,6 +966,7 @@ export class SqlStore implements DataStore {
         description: r.description as string,
         sort: Number(r.sort),
         layout: r.layout === 'document' ? 'document' : 'standard',
+        isPlace: Number(r.is_place) === 1,
         fields: defs.filter((f) => f.traitId === r.id),
       }),
     )
@@ -980,6 +986,7 @@ export class SqlStore implements DataStore {
     for (const k of ['name', 'icon', 'color', 'description', 'layout'] as const) {
       if (patch[k] !== undefined) await this.sql.execute(`UPDATE traits SET ${k} = ? WHERE id = ?`, [patch[k], id])
     }
+    if (patch.isPlace !== undefined) await this.sql.execute('UPDATE traits SET is_place = ? WHERE id = ?', [patch.isPlace ? 1 : 0, id])
     this.onChange()
   }
 
@@ -1162,6 +1169,31 @@ export class SqlStore implements DataStore {
         end: r.end == null ? null : Number(r.end),
       }),
     )
+  }
+
+  /** Entries placed somewhere by a Location field. */
+  async listEntryPlaces(universeId: string) {
+    const traits = await this.listTraits(universeId)
+    const locFields = new Map<string, FieldDef[]>()
+    for (const t of traits) {
+      const ls = t.fields.filter((f) => f.kind === 'location')
+      if (ls.length) locFields.set(t.id, ls)
+    }
+    if (!locFields.size) return []
+    const ids = [...locFields.keys()]
+    const rows = await this.sql.select<{ id: string; template_id: string; fields: string }>(
+      `SELECT id, template_id, fields FROM entries WHERE universe_id = ? AND template_id IN (${ids.map(() => '?').join(',')})`,
+      [universeId, ...ids],
+    )
+    const out: EntryPlace[] = []
+    for (const r of rows) {
+      const values = JSON.parse(r.fields || '{}') as FieldValues
+      for (const f of locFields.get(r.template_id) ?? []) {
+        const v = values[f.id]
+        if (typeof v === 'string' && v) out.push({ entryId: r.id, placeId: v, fieldName: f.name })
+      }
+    }
+    return out
   }
 
   async listEntryDates(universeId: string) {

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronDown, LayoutTemplate, Plus, Trash2, FileText, LayoutList } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, LayoutTemplate, Plus, Trash2, FileText, LayoutList, MapPinned } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import ColorPicker, { tint } from '../components/ColorPicker'
@@ -17,6 +17,7 @@ const KINDS: { kind: FieldKind; label: string }[] = [
   { kind: 'entry', label: 'Entry link' },
   { kind: 'ingredients', label: 'Ingredient list' },
   { kind: 'date', label: 'Date' },
+  { kind: 'location', label: 'Location (on maps)' },
 ]
 
 export default function Templates() {
@@ -154,6 +155,17 @@ function TraitDetail({ trait }: { trait: Trait }) {
           </button>
         ))}
       </div>
+      <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-lg border border-line p-3 hover:bg-hover">
+        <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={trait.isPlace} onChange={(e) => db().updateTrait(trait.id, { isPlace: e.target.checked })} />
+        <span>
+          <span className="flex items-center gap-1.5 text-sm font-medium">
+            <MapPinned className="size-4 text-accent" /> These are places
+          </span>
+          <span className="block text-xs text-muted">
+            Entries can have their own map, are offered for pinning on maps, and can be picked in Location fields (which put an entry on that place's map).
+          </span>
+        </span>
+      </label>
 
       <h3 className="mt-6 mb-2 text-xs font-medium tracking-wide text-muted uppercase">Fields</h3>
       <div className="divide-y divide-line rounded-lg border border-line">

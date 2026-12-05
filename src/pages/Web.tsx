@@ -648,7 +648,7 @@ function EntryPreview({
       return typeof d === 'number' ? one(d) : `${one(d.start)} – ${one(d.end)}`
     }
     if (kind === 'ingredients') return (v as { id: string; qty: number }[]).map((i) => `${i.qty}× ${entryById.get(i.id)?.name ?? '?'}`).join(', ')
-    if (kind === 'entry') return (Array.isArray(v) ? v : [v]).map((id) => entryById.get(id as string)?.name ?? '?').join(', ')
+    if (kind === 'entry' || kind === 'location') return (Array.isArray(v) ? v : [v]).map((id) => entryById.get(id as string)?.name ?? '?').join(', ')
     if (Array.isArray(v)) return v.join(', ')
     return `${v}${unit ? ' ' + unit : ''}`
   }
