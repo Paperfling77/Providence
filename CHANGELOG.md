@@ -5,6 +5,8 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 
 ## 0.1.9
 
+- Fixed: people in a shared universe could stay invisible to each other (no avatar) if announcing where they were didn't go through the first time; the app now keeps trying, and re-announces every minute. Cursors send a little less often to leave room for this.
+- Copy diagnostics now also says whether you're visible to others and how many people are in each shared universe.
 - Formatting buttons no longer seem to ignore clicks: Bold, Italic and entry links work on the word under the cursor when nothing is selected, buttons that can't apply where the cursor is (like Quote inside a list) are greyed out with the reason, and the buttons are a little bigger.
 - Shared universes show their connection at the bottom of the sidebar: Live, Sending, Connecting or Offline, with how many of your changes are still waiting to go up.
 

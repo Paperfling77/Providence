@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode,
 import { useLocation } from 'react-router'
 import { Avatar, useProfile } from './auth'
 import { supabase } from './client'
+import { roomStatus } from './roomStatus'
 
 /** Someone else in the same shared universe. */
 export interface Peer {
@@ -59,7 +60,8 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
       setPeers(list)
     })
     for (const ev of ROOM_EVENTS) ch.on('broadcast', { event: ev }, ({ payload }) => listeners.current.get(ev)?.forEach((fn) => fn(payload)))
-    ch.subscribe((status) => {
+    ch.subscribe((status, err) => {
+      roomStatus.set(universeId, { state: status, error: err?.message ?? null, peers: roomStatus.get(universeId)?.peers ?? 0 })
       if (status === 'SUBSCRIBED') {
         setChannel(ch)
         setJoins((n) => n + 1)
@@ -68,15 +70,39 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
     return () => {
       setChannel(null)
       setPeers([])
+      roomStatus.delete(universeId)
       ch.unsubscribe()
     }
   }, [universeId, enabled, me?.id])
+  useEffect(() => {
+    const r = roomStatus.get(universeId)
+    if (r) r.peers = new Set(peers.map((p) => p.id)).size
+  }, [peers, universeId])
 
-  // Tell everyone where we are whenever we move (or our name/colour changes).
+  // Tell everyone where we are whenever we move (or our name/colour changes). The live service can
+  // answer "timed out" or "rate limited" (e.g. while cursors are busy); keep trying until it's
+  // accepted, or others won't see us at all. Re-announced every minute as a safety net.
   useEffect(() => {
     if (!channel || !me) return
-    channel.track({ id: me.id, session: SESSION, name: me.name, color: me.color, path, entryId } satisfies Peer)
-  }, [channel, me, path, entryId, joins])
+    let stop = false
+    let timer: number | undefined
+    const announce = async () => {
+      let result: string
+      try {
+        result = await channel.track({ id: me.id, session: SESSION, name: me.name, color: me.color, path, entryId } satisfies Peer)
+      } catch {
+        result = 'error'
+      }
+      const r = roomStatus.get(universeId)
+      if (r) r.lastAnnounce = result
+      if (!stop) timer = window.setTimeout(announce, result === 'ok' ? 60_000 : 2_000)
+    }
+    announce()
+    return () => {
+      stop = true
+      window.clearTimeout(timer)
+    }
+  }, [channel, me, path, entryId, joins, universeId])
 
   const listen = (event: RoomEvent, fn: Listener) => {
     if (!listeners.current.has(event)) listeners.current.set(event, new Set())
@@ -210,7 +236,7 @@ export function LiveCursors({ box }: { box: RefObject<HTMLElement | null> }) {
       const r = el.getBoundingClientRect()
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return
       const now = Date.now()
-      if (now - last.current < 50) return
+      if (now - last.current < 80) return // ~12 a second: leaves room in the live connection for presence and co-editing
       last.current = now
       const space = activeSpace ?? pageSpace()
       const p = space.toLocal(e.clientX, e.clientY)
@@ -244,7 +270,7 @@ export function LiveCursors({ box }: { box: RefObject<HTMLElement | null> }) {
         const at = space.toClient(c.x, c.y)
         if (at.x < bounds.left - 4 || at.x > bounds.right || at.y < bounds.top - 4 || at.y > bounds.bottom) return null
         return (
-          <div key={c.session} className="absolute transition-[left,top] duration-75 ease-linear" style={{ left: at.x, top: at.y }}>
+          <div key={c.session} className="absolute transition-[left,top] duration-100 ease-linear" style={{ left: at.x, top: at.y }}>
             <MousePointer2 className="size-5 -translate-x-0.5 -translate-y-0.5 drop-shadow" style={{ color: p.color, fill: p.color }} />
             <span className="ml-3 rounded-md px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-white shadow" style={{ background: p.color }}>
               {p.name}

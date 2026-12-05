@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { db, onLocalWrite, refresh, sql } from '../data'
 import { SYNC_TABLES, syncKey } from '../data/sqlStore'
 import { APP_VERSION } from '../updates'
+import { roomStatus } from './roomStatus'
 import { supabase } from './client'
 
 /**
@@ -598,7 +599,11 @@ export async function diagnostics(appVersion: string, official: boolean) {
     lines.push(`${s.name ?? '(missing locally)'} [${s.universe_id.slice(0, 8)}…] role: ${s.role}`)
     lines.push(`  waiting to upload: ${q.length ? q.map((r) => `${r.tbl} ${r.n}`).join(', ') : 'nothing'}`)
     lines.push(`  refused by the server (kept here): ${unsent.length ? unsent.map((r) => `${r.tbl} ${r.n}`).join(', ') : 'none'}`)
-    lines.push(`  live updates: ${channels.has(s.universe_id) ? 'connected' : 'not connected'}`)
+    lines.push(`  live updates: ${liveStatus.get(s.universe_id) ?? 'not open'}`)
+    const room = roomStatus.get(s.universe_id)
+    lines.push(
+      `  presence (avatars, cursors): ${room ? `${room.state}${room.error ? ` (${room.error})` : ''}, you're ${room.lastAnnounce === 'ok' ? 'visible' : `not visible yet (${room.lastAnnounce ?? 'not announced'})`}, ${room.peers} other ${room.peers === 1 ? 'person' : 'people'} here` : 'not open'}`,
+    )
   }
   lines.push('')
   lines.push(`Upload problem: ${uploadProblem ?? 'none'}`)
