@@ -46,6 +46,7 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
   const listeners = useRef(new Map<string, Set<Listener>>())
   const path = location.pathname
   const entryId = /\/e\/([^/]+)/.exec(path)?.[1] ?? null
+  const [joins, setJoins] = useState(0) // bumps on every (re)connect, so we announce ourselves again
 
   useEffect(() => {
     if (!enabled || !me) return
@@ -59,7 +60,10 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
     })
     for (const ev of ROOM_EVENTS) ch.on('broadcast', { event: ev }, ({ payload }) => listeners.current.get(ev)?.forEach((fn) => fn(payload)))
     ch.subscribe((status) => {
-      if (status === 'SUBSCRIBED') setChannel(ch)
+      if (status === 'SUBSCRIBED') {
+        setChannel(ch)
+        setJoins((n) => n + 1)
+      }
     })
     return () => {
       setChannel(null)
@@ -72,7 +76,7 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
   useEffect(() => {
     if (!channel || !me) return
     channel.track({ id: me.id, session: SESSION, name: me.name, color: me.color, path, entryId } satisfies Peer)
-  }, [channel, me, path, entryId])
+  }, [channel, me, path, entryId, joins])
 
   const listen = (event: RoomEvent, fn: Listener) => {
     if (!listeners.current.has(event)) listeners.current.set(event, new Set())

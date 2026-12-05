@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router'
 import { normalize, type Calendar } from '../calendar'
 import { childrenOf, iconOf, subtreeIds } from '../categories'
 import { Avatar, useProfile } from '../cloud/auth'
-import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useViewers } from '../cloud/presence'
+import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useRoom, useViewers } from '../cloud/presence'
 import { supabase } from '../cloud/client'
 import { APP_VERSION, isNewer } from '../updates'
 import { pullUniverse, sharedUniverses, subscribeUniverse } from '../cloud/sync'
@@ -221,6 +221,7 @@ export default function UniverseLayout() {
               >
                 <NavLink to={`/u/${uid}/c/none`} className={navCls}>
                   <Inbox className="size-4" /> Unfiled
+                  <UnfiledViewers ids={uncategorized.map((e) => e.id)} />
                   <span className="ml-auto text-xs text-faint">{uncategorized.length}</span>
                 </NavLink>
               </div>
@@ -440,6 +441,13 @@ function ModeSwitch() {
 function Viewers({ entryId }: { entryId: string }) {
   return <ViewerDots viewers={useViewers(entryId)} />
 }
+/** People on entries that aren't in any folder (those entries aren't listed in the sidebar). */
+function UnfiledViewers({ ids }: { ids: string[] }) {
+  const { peers } = useRoom()
+  const set = new Set(ids)
+  return <ViewerDots viewers={[...new Map(peers.filter((p) => p.entryId && set.has(p.entryId)).map((p) => [p.id, p])).values()]} />
+}
+
 /** Tiny avatars of people on one of the universe's pages (Web, Timeline, …). */
 function PageViewers({ path }: { path: string }) {
   return <ViewerDots viewers={usePageViewers(path)} />
