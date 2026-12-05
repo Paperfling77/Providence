@@ -1,9 +1,10 @@
+import Image from '@tiptap/extension-image'
 import Mention from '@tiptap/extension-mention'
 import Placeholder from '@tiptap/extension-placeholder'
 import { EditorContent, ReactRenderer, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
-import { Bold, BookmarkPlus, Heading2, Search, Heading3, Italic, List, ListOrdered, Quote, type LucideIcon } from 'lucide-react'
+import { Bold, BookmarkPlus, Heading2, Search, Heading3, ImagePlus, Italic, List, ListOrdered, Quote, type LucideIcon } from 'lucide-react'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { EntrySummary, RichDoc } from '../data'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -11,7 +12,17 @@ import CollaborationCaret from '@tiptap/extension-collaboration-caret'
 import type { RoomYProvider } from '../cloud/yjsProvider'
 import { EntryLink } from './entryLink'
 import { ProperNounSpellcheck } from './properNounSpellcheck'
-import { EntryAvatar, Modal } from './ui'
+import { openExternal } from '../updates'
+import { EntryAvatar, Modal, readImage } from './ui'
+
+/** Puts image files into the text at the cursor (downscaled; GIFs keep their animation). */
+async function insertImages(editor: Editor, files: File[], pos?: number) {
+  for (const f of files.filter((f) => f.type.startsWith('image/'))) {
+    const src = await readImage(f, 1600)
+    const chain = editor.chain().focus()
+    ;(pos != null ? chain.insertContentAt(pos, { type: 'image', attrs: { src } }) : chain.setImage({ src })).run()
+  }
+}
 
 type Item = { entry: EntrySummary; icon: string; kind: string }
 
@@ -88,6 +99,14 @@ function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
       {btn(ListOrdered, 'Numbered list', editor.isActive('orderedList'), () => c().toggleOrderedList().run())}
       {btn(Quote, 'Quote', editor.isActive('blockquote'), () => c().toggleBlockquote().run())}
       <span className="mx-1 w-px self-stretch bg-line" />
+      {btn(ImagePlus, 'Insert an image (or paste / drop one into the text)', false, () => {
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.accept = 'image/*'
+        input.multiple = true
+        input.onchange = () => input.files && insertImages(editor, [...input.files])
+        input.click()
+      })}
       {btn(
         BookmarkPlus,
         editor.isActive('entryLink') ? 'Remove entry link' : 'Link selected text to an entry (Ctrl+Shift+L)',
@@ -134,11 +153,13 @@ export default function RichEditor({
     editable,
     extensions: [
       // With live co-editing, undo/redo comes from the shared document instead.
-      StarterKit.configure({ link: { openOnClick: false }, ...(collab ? { undoRedo: false } : {}) }),
+      // Web addresses become links as you type or paste them; clicking one opens it in the browser.
+      StarterKit.configure({ link: { openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: 'https', HTMLAttributes: { class: 'web-link', rel: 'noopener noreferrer', target: null } }, ...(collab ? { undoRedo: false } : {}) }),
       ...(collab
         ? [Collaboration.configure({ document: collab.provider.doc }), CollaborationCaret.configure({ provider: collab.provider, user: collab.user })]
         : []),
       ProperNounSpellcheck,
+      Image.configure({ allowBase64: true }),
       EntryLink.extend({
         addKeyboardShortcuts: () => ({ 'Mod-Shift-l': () => (linkerRef.current(), true) }),
       }),
@@ -193,11 +214,49 @@ export default function RichEditor({
     // Shared documents get their content from the other editors / saved state (see effect below).
     content: collab ? undefined : ((content as JSONContent | null) ?? ''),
     onUpdate: ({ editor }) => onChange(editor.getJSON() as RichDoc),
+    editorProps: {
+      // Pasted or dropped image files go into the text.
+      handlePaste: (_view, e) => {
+        const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+        if (!files.length || !editorRef.current) return false
+        insertImages(editorRef.current, files)
+        return true
+      },
+      handleDrop: (view, e) => {
+        const files = [...((e as DragEvent).dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+        if (!files.length || !editorRef.current) return false
+        const at = view.posAtCoords({ left: (e as DragEvent).clientX, top: (e as DragEvent).clientY })
+        e.preventDefault()
+        insertImages(editorRef.current, files, at?.pos)
+        return true
+      },
+    },
     onSelectionUpdate: () => force((n) => n + 1),
   })
 
   // A brand-new shared document starts from the entry's saved description (done once, by whoever opens it first).
   const seeded = useRef(false)
+  const editorRef = useRef<Editor | null>(null)
+  editorRef.current = editor
+
+  // Web addresses written before links were supported become links too (once the text has loaded).
+  useEffect(() => {
+    if (!editor) return
+    const linkify = () => {
+      const link = editor.schema.marks.link
+      if (!link) return
+      const tr = editor.state.tr
+      editor.state.doc.descendants((node, pos) => {
+        if (!node.isText || !node.text || node.marks.some((m) => m.type === link)) return
+        for (const m of node.text.matchAll(/https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]']/g)) {
+          tr.addMark(pos + m.index!, pos + m.index! + m[0].length, link.create({ href: m[0] }))
+        }
+      })
+      if (tr.docChanged) editor.view.dispatch(tr)
+    }
+    const t = window.setTimeout(linkify, 300)
+    return () => window.clearTimeout(t)
+  }, [editor])
   useEffect(() => {
     if (editor && editor.isEditable !== editable) editor.setEditable(editable)
   }, [editor, editable])
@@ -214,6 +273,12 @@ export default function RichEditor({
       className="prose-editor"
       onClick={(e) => {
         const t = e.target as HTMLElement
+        const href = t.closest('a.web-link, a[href^="http"]')?.getAttribute('href')
+        if (href) {
+          e.preventDefault()
+          openExternal(href)
+          return
+        }
         const id = t.closest('[data-type="mention"]')?.getAttribute('data-id') ?? t.closest('[data-entry-id]')?.getAttribute('data-entry-id')
         if (id) onOpenMention(id)
       }}

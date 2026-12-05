@@ -5,6 +5,10 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 
 ## 0.1.4
 
+- New Document template for lore, history and narrative: a wide reading page with an outline of its headings. Any template can use this layout (Templates → Layout).
+- Images in descriptions: use the image button, or paste or drop pictures straight into the text.
+- Audio on entries: add voice lines, music or ambience (up to 10 MB each) and play them on the entry.
+- Web addresses in descriptions are highlighted as links; click one to open it in your browser.
 - Editing / Viewing switch under the universe name. Viewing makes everything read-only and hides the editing buttons, so you can read without changing things by accident. People with view-only access are always in Viewing.
 - Drag and drop in the sidebar: drag entries into other folders (hold Ctrl to keep them in both), drag folders into, above or below other folders, or onto empty space to make them top-level. Drag an entry onto Unfiled to take it out of its folder.
 - Fields save as you type and update live for everyone in a shared universe.

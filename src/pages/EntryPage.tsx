@@ -6,6 +6,7 @@ import { PeerAvatars, useRoom } from '../cloud/presence'
 import { RoomYProvider } from '../cloud/yjsProvider'
 import BackButton from '../components/BackButton'
 import CategorySelect from '../components/CategorySelect'
+import AudioClips from '../components/AudioClips'
 import Connections from '../components/Connections'
 import EntryHistory from '../components/EntryHistory'
 import Gallery from '../components/Gallery'
@@ -26,7 +27,11 @@ export default function EntryPage() {
 }
 
 function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void }) {
-  const { universe, entries, entryIcon, entryKind, editing } = useUniverse()
+  const { universe, entries, entryIcon, entryKind, editing, traitById } = useUniverse()
+  // Document templates (lore, narrative) get a reading layout with an outline instead of the fields panel.
+  const template = entry.templateId ? traitById.get(entry.templateId) : undefined
+  const isDoc = template?.layout === 'document'
+  const docRef = useRef<HTMLDivElement>(null)
   const room = useRoom()
   const me = useProfile()
 
@@ -116,7 +121,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
         <Trash2 className="size-4" />
       </button>
     </div>
-    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-10 py-8 lg:grid-cols-[1fr_300px]">
+    <div className={`mx-auto grid grid-cols-1 gap-8 px-10 py-8 ${isDoc ? 'max-w-5xl lg:grid-cols-[1fr_200px]' : 'max-w-6xl lg:grid-cols-[1fr_300px]'}`}>
       <div className="min-w-0">
 
         <div className="flex items-start gap-5">
@@ -167,7 +172,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
           </fieldset>
         </div>
 
-        <div className="card mt-6 p-5">
+        <div ref={docRef} className={isDoc ? 'doc-body mt-8 border-t border-line pt-6' : 'card mt-6 p-5'}>
           {waitingForCollab ? (
             <p className="py-6 text-center text-sm text-faint">Connecting to the shared description…</p>
           ) : (
@@ -192,14 +197,31 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
         </div>
 
         <Gallery entry={entry} save={save} />
+        <AudioClips entry={entry} save={save} />
+        {isDoc && (
+          <div className={`mt-6 grid gap-5 ${template!.fields.length ? 'sm:grid-cols-2' : ''}`}>
+            {template!.fields.length > 0 && (
+              <fieldset disabled={!editing} className="min-w-0">
+                <TraitPanel entry={entry} save={save} />
+              </fieldset>
+            )}
+            <Connections entry={entry} />
+          </div>
+        )}
       </div>
 
-      <aside className="space-y-5">
-        <fieldset disabled={!editing} className="min-w-0">
-          <TraitPanel entry={entry} save={save} />
-        </fieldset>
-        <Connections entry={entry} />
-      </aside>
+      {isDoc ? (
+        <aside className="hidden lg:block">
+          <Outline root={docRef} />
+        </aside>
+      ) : (
+        <aside className="space-y-5">
+          <fieldset disabled={!editing} className="min-w-0">
+            <TraitPanel entry={entry} save={save} />
+          </fieldset>
+          <Connections entry={entry} />
+        </aside>
+      )}
 
       {showHistory && <EntryHistory entry={entry} onClose={() => setShowHistory(false)} onRestored={onRestored} />}
       {deleting && (
@@ -251,5 +273,46 @@ function TagEditor({ tags, onChange }: { tags: string[]; onChange: (t: string[])
         className="w-20 bg-transparent text-xs outline-none placeholder:text-faint"
       />
     </div>
+  )
+}
+
+/** A document's headings as a clickable outline (kept up to date as the text changes). */
+function Outline({ root }: { root: React.RefObject<HTMLDivElement | null> }) {
+  const [heads, setHeads] = useState<{ el: HTMLElement; text: string; level: number }[]>([])
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const scan = () =>
+      setHeads(
+        [...el.querySelectorAll<HTMLElement>('.ProseMirror h1, .ProseMirror h2, .ProseMirror h3')]
+          .map((h) => ({ el: h, text: h.textContent?.trim() ?? '', level: Number(h.tagName[1]) }))
+          .filter((h) => h.text),
+      )
+    scan()
+    const obs = new MutationObserver(scan)
+    obs.observe(el, { childList: true, subtree: true, characterData: true })
+    return () => obs.disconnect()
+  }, [root])
+  return (
+    <nav className="sticky top-16 text-sm">
+      <div className="label">Outline</div>
+      {heads.length ? (
+        <ul className="space-y-1 border-l border-line">
+          {heads.map((h, i) => (
+            <li key={i}>
+              <button
+                className={`block w-full truncate py-0.5 text-left text-muted hover:text-ink ${h.level >= 3 ? 'pl-6 text-xs' : 'pl-3'}`}
+                onClick={() => h.el.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                title={h.text}
+              >
+                {h.text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-faint">Headings you add show up here.</p>
+      )}
+    </nav>
   )
 }

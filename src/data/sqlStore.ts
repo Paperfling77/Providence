@@ -192,6 +192,8 @@ const MIGRATIONS: string[][] = [
     `CREATE INDEX web_positions_universe ON web_positions (universe_id)`,
     ...syncTriggers(['web_positions']),
   ],
+  // v17: audio clips on entries; template layouts (document templates for long-form lore).
+  [`ALTER TABLE entries ADD COLUMN audio TEXT NOT NULL DEFAULT '[]'`, `ALTER TABLE traits ADD COLUMN layout TEXT NOT NULL DEFAULT 'standard'`],
 ]
 
 const now = () => new Date().toISOString()
@@ -227,6 +229,7 @@ const toEntry = (r: Row): Entry => ({
   body: r.body ? (JSON.parse(r.body as string) as RichDoc) : null,
   fields: JSON.parse((r.fields as string) || '{}'),
   gallery: JSON.parse((r.gallery as string) || '[]'),
+  audio: JSON.parse((r.audio as string) || '[]'),
   createdAt: r.created_at as string,
 })
 
@@ -331,6 +334,7 @@ export class SqlStore implements DataStore {
       if (v === 4) await this.moveTemplatesToCategories()
       if (v === 5) await this.pickSingleEntryTypes()
       if (v === 10) await this.folderLimitsToTemplates()
+      if (v === 16) await this.addDocumentTemplate()
       if (v === 7) {
         for (const t of STARTER_TRAITS) {
           if (t.color) await this.sql.execute(`UPDATE traits SET color = ? WHERE color = '' AND lower(name) = lower(?)`, [t.color, t.name])
@@ -357,6 +361,20 @@ export class SqlStore implements DataStore {
       const msg = String((err as Error)?.message ?? err)
       if (/duplicate column name|already exists|UNIQUE constraint failed/i.test(msg)) return
       throw err
+    }
+  }
+
+  /** Gives existing universes the Document template (only that one: never revive deleted starters). */
+  private async addDocumentTemplate() {
+    const doc = STARTER_TRAITS.find((t) => t.key === 'document')!
+    for (const u of await this.sql.select<{ id: string }>('SELECT id FROM universes')) {
+      const have = await this.sql.select('SELECT 1 FROM traits WHERE universe_id = ? AND (layout = ? OR lower(name) = ?)', [u.id, 'document', 'document'])
+      if (have.length) continue
+      const [{ s }] = await this.sql.select<{ s: number }>('SELECT coalesce(max(sort), -1) + 1 AS s FROM traits WHERE universe_id = ?', [u.id])
+      // A fixed id per universe, so members of a shared universe all add the same one (not one each).
+      await this.sql.execute('INSERT OR IGNORE INTO traits (id, universe_id, name, icon, color, description, sort, layout) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+        `${u.id}-document`, u.id, doc.name, doc.icon, doc.color, doc.description, Number(s), 'document',
+      ])
     }
   }
 
@@ -392,6 +410,7 @@ export class SqlStore implements DataStore {
       ])
       // The color column arrives in a later migration than this seed step may run in; v8 fills it then.
       if (t.color) await this.sql.execute('UPDATE traits SET color = ? WHERE id = ?', [t.color, id]).catch(() => {})
+      if (t.layout) await this.sql.execute('UPDATE traits SET layout = ? WHERE id = ?', [t.layout, id]).catch(() => {})
       for (const [j, f] of t.fields.entries()) {
         const options = { unit: f.unit, choices: f.choices, multiple: f.multiple, refTemplateKey: f.refTemplate }
         await this.sql.execute('INSERT INTO field_defs (id, trait_id, name, kind, options, sort) VALUES (?, ?, ?, ?, ?, ?)', [
@@ -600,6 +619,7 @@ export class SqlStore implements DataStore {
     if (patch.tags !== undefined) set('tags', JSON.stringify(patch.tags))
     if (patch.image !== undefined) set('image', patch.image)
     if (patch.gallery !== undefined) set('gallery', JSON.stringify(patch.gallery))
+    if (patch.audio !== undefined) set('audio', JSON.stringify(patch.audio))
     if (patch.templateId !== undefined) set('template_id', patch.templateId)
     let fields: FieldValues | undefined
     if (patch.fields !== undefined) {
@@ -937,6 +957,7 @@ export class SqlStore implements DataStore {
         color: (r.color as string) ?? '',
         description: r.description as string,
         sort: Number(r.sort),
+        layout: r.layout === 'document' ? 'document' : 'standard',
         fields: defs.filter((f) => f.traitId === r.id),
       }),
     )
@@ -953,7 +974,7 @@ export class SqlStore implements DataStore {
   }
 
   async updateTrait(id: string, patch: TraitPatch) {
-    for (const k of ['name', 'icon', 'color', 'description'] as const) {
+    for (const k of ['name', 'icon', 'color', 'description', 'layout'] as const) {
       if (patch[k] !== undefined) await this.sql.execute(`UPDATE traits SET ${k} = ? WHERE id = ?`, [patch[k], id])
     }
     this.onChange()
@@ -1444,7 +1465,7 @@ export class SqlStore implements DataStore {
   async listEntryVersions(entryId: string) {
     const current = await this.getEntry(entryId)
     if (!current) return []
-    const sig = (e: Entry) => JSON.stringify([e.name, e.summary, e.body, e.tags, e.image, e.gallery, e.fields, e.templateId, [...e.categoryIds].sort()])
+    const sig = (e: Entry) => JSON.stringify([e.name, e.summary, e.body, e.tags, e.image, e.gallery, e.audio, e.fields, e.templateId, [...e.categoryIds].sort()])
     const snaps = await this.sql.select<{ id: string; created_at: string; reason: string; data: string }>(
       'SELECT id, created_at, reason, data FROM _snapshots WHERE universe_id = ? ORDER BY created_at DESC',
       [current.universeId],
@@ -1480,6 +1501,7 @@ export class SqlStore implements DataStore {
       tags: old.tags,
       image: old.image,
       gallery: old.gallery,
+      audio: old.audio ?? [],
       templateId: old.templateId,
       categoryIds: old.categoryIds.filter((c) => cats.has(c)),
       fields,

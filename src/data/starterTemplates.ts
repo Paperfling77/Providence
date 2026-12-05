@@ -21,6 +21,7 @@ export interface StarterTrait {
   icon: string
   color?: string
   description: string
+  layout?: 'document'
   fields: StarterField[]
 }
 
@@ -112,6 +113,15 @@ export const STARTER_TRAITS: StarterTrait[] = [
       { name: 'Source', kind: 'text' },
       { name: 'Stack size', kind: 'number' },
     ],
+  },
+  {
+    key: 'document',
+    color: '#64748b',
+    name: 'Document',
+    icon: 'scroll-text',
+    description: 'Long-form writing: lore, history, narrative. Link entries with @ and add images in the text.',
+    layout: 'document',
+    fields: [],
   },
 ]
 

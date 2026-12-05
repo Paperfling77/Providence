@@ -51,8 +51,11 @@ export interface Trait {
   color: string
   description: string
   sort: number
+  /** 'document' = long-form writing (lore, narrative): a reading layout without the fields panel. */
+  layout: TemplateLayout
   fields: FieldDef[]
 }
+export type TemplateLayout = 'standard' | 'document'
 
 /**
  * A node in the universe's category tree. Top-level categories are the sidebar sections
@@ -89,8 +92,16 @@ export interface Entry {
   image: string | null // data URL
   /** Extra pictures shown in the entry's gallery. */
   gallery: GalleryImage[]
+  /** Sound clips: voice lines, music, ambience… */
+  audio: AudioClip[]
   createdAt: string
   updatedAt: string
+}
+
+export interface AudioClip {
+  id: string
+  src: string // data URL
+  name: string
 }
 
 export interface GalleryImage {
@@ -125,8 +136,8 @@ export interface LinkView {
 }
 
 /** `fields` is merged into the existing values; set a key to null to clear it. */
-export type EntryPatch = Partial<Pick<Entry, 'name' | 'summary' | 'body' | 'tags' | 'image' | 'gallery' | 'categoryIds' | 'templateId' | 'fields'>>
-export type TraitPatch = Partial<Pick<Trait, 'name' | 'icon' | 'color' | 'description'>>
+export type EntryPatch = Partial<Pick<Entry, 'name' | 'summary' | 'body' | 'tags' | 'image' | 'gallery' | 'audio' | 'categoryIds' | 'templateId' | 'fields'>>
+export type TraitPatch = Partial<Pick<Trait, 'name' | 'icon' | 'color' | 'description' | 'layout'>>
 export type FieldPatch = Partial<Pick<FieldDef, 'name' | 'kind' | 'unit' | 'choices' | 'refCategoryId' | 'refTemplateId' | 'refTemplateIds' | 'multiple' | 'range' | 'sort'>>
 export type CategoryPatch = Partial<Pick<Category, 'name' | 'singular' | 'icon' | 'parentId' | 'defaultTemplateId' | 'sort'>>
 /** A period on the timeline. Eras nest (Third Age › Goblin Wars) via parentId. Times are calendar ticks. */

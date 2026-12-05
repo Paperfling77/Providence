@@ -162,6 +162,37 @@ body {
   [data-mode='view'] fieldset:disabled ::placeholder {
     color: transparent;
   }
+  /* Document entries: a comfortable reading column. */
+  .doc-body .ProseMirror {
+    max-width: 72ch;
+    font-size: 1.0625rem;
+    line-height: 1.75;
+  }
+  .doc-body .ProseMirror :is(h1, h2, h3) {
+    scroll-margin-top: 4rem;
+  }
+  .ProseMirror img {
+    display: block;
+    max-width: 100%;
+    margin: 1rem auto;
+    border-radius: 0.5rem;
+  }
+  .ProseMirror img.ProseMirror-selectednode {
+    outline: 2px solid var(--accent);
+  }
+  /* Web addresses in descriptions (click opens them in the browser). */
+  .ProseMirror a.web-link,
+  .ProseMirror a[href^='http'] {
+    @apply cursor-pointer text-accent-ink underline decoration-accent/50 underline-offset-2 hover:decoration-accent;
+  }
+  .doc-body .ProseMirror h2 {
+    font-size: 1.5rem;
+    margin-top: 1.75rem;
+  }
+  .doc-body .ProseMirror h3 {
+    font-size: 1.2rem;
+    margin-top: 1.25rem;
+  }
   .mention {
     @apply cursor-pointer rounded bg-accent-soft px-1 py-0.5 font-medium text-accent-ink hover:underline;
   }

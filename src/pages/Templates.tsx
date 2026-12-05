@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronDown, LayoutTemplate, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, LayoutTemplate, Plus, Trash2, FileText, LayoutList } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import ColorPicker, { tint } from '../components/ColorPicker'
@@ -132,6 +132,28 @@ function TraitDetail({ trait }: { trait: Trait }) {
       </div>
 
       <UsedBy trait={trait} />
+
+      <h3 className="mt-6 mb-2 text-xs font-medium tracking-wide text-muted uppercase">Layout</h3>
+      <div className="grid grid-cols-2 gap-2">
+        {(
+          [
+            ['standard', LayoutList, 'Standard entry', 'Description with a fields panel beside it. For characters, places, items…'],
+            ['document', FileText, 'Document', 'A wide reading page with an outline, for lore, history and narrative. Fields (if any) go at the end.'],
+          ] as const
+        ).map(([value, Ico, label, hint]) => (
+          <button
+            key={value}
+            onClick={() => db().updateTrait(trait.id, { layout: value })}
+            className={`flex items-start gap-2.5 rounded-lg border p-3 text-left ${trait.layout === value ? 'border-accent bg-accent-soft' : 'border-line hover:bg-hover'}`}
+          >
+            <Ico className={`mt-0.5 size-4 shrink-0 ${trait.layout === value ? 'text-accent-ink' : 'text-faint'}`} />
+            <span>
+              <span className="block text-sm font-medium">{label}</span>
+              <span className="block text-xs text-muted">{hint}</span>
+            </span>
+          </button>
+        ))}
+      </div>
 
       <h3 className="mt-6 mb-2 text-xs font-medium tracking-wide text-muted uppercase">Fields</h3>
       <div className="divide-y divide-line rounded-lg border border-line">
