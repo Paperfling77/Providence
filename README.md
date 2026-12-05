@@ -34,6 +34,10 @@ installer in `src-tauri/target/release/bundle`.
 The browser version (`npm run dev`) is on hold: the code still supports it, but Providence is used as a
 desktop app.
 
+## Tests
+`npm test` runs the sync engine tests (`src/cloud/sync.test.ts`): a real SQLite database against a
+small in-memory stand-in for the Supabase server. Run them before releasing.
+
 ## Where data lives
 One SQLite file, `providence.db`, in `%APPDATA%\com.crownapps.providence\`. Back it up by copying that file.
 

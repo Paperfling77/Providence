@@ -1,0 +1,304 @@
+// @vitest-environment jsdom
+/**
+ * Sync engine tests: a real SQLite database (sql.js) on this side, and a small in-memory stand-in
+ * for the Supabase server that behaves like supabase/schema.sql (rows merged per column, the
+ * version check). "The friend" is simulated by writing rows to the fake server directly.
+ */
+import initSqlJs from 'sql.js'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SqlStore, type Sql } from '../data/sqlStore'
+
+// ---------------- fake server ----------------
+
+type Row = Record<string, unknown>
+type ServerRow = { universe_id: string; tbl: string; key: string; data: Row; updated_by?: string }
+
+const server = {
+  rows: new Map<string, ServerRow>(),
+  /** Make the next upserts fail: 'transient' = no answer, number = HTTP status. */
+  failUpsert: null as null | 'transient' | number,
+  /** Refuse upserts for rows whose key is in this set (400). */
+  refuseKeys: new Set<string>(),
+  upserts: [] as ServerRow[],
+}
+const sk = (r: { universe_id: string; tbl: string; key: string }) => `${r.universe_id}|${r.tbl}|${r.key}`
+
+function query(table: string) {
+  const filters: [string, string, unknown][] = []
+  let order: string[] = []
+  let range: [number, number] | null = null
+  let mode: 'select' | 'delete' = 'select'
+  const run = () => {
+    if (table !== 'pv_rows') return { data: [], error: null, status: 200 }
+    let list = [...server.rows.values()].filter((r) =>
+      filters.every(([op, col, v]) => (op === 'eq' ? (r as Row)[col] === v : (v as unknown[]).includes((r as Row)[col]))),
+    )
+    if (mode === 'delete') {
+      for (const r of list) server.rows.delete(sk(r))
+      return { data: null, error: null, status: 204 }
+    }
+    if (order.length) list.sort((a, b) => order.map((c) => String((a as Row)[c]).localeCompare(String((b as Row)[c]))).find((x) => x) ?? 0)
+    else list.reverse() // no fixed order: prove the code doesn't rely on one
+    if (range) list = list.slice(range[0], range[1] + 1)
+    return { data: list.map((r) => ({ ...r })), error: null, status: 200 }
+  }
+  const q = {
+    select: () => q,
+    eq: (col: string, v: unknown) => (filters.push(['eq', col, v]), q),
+    in: (col: string, v: unknown[]) => (filters.push(['in', col, v]), q),
+    order: (col: string) => (order.push(col), q),
+    range: (a: number, b: number) => ((range = [a, b]), q),
+    match: (o: Row) => {
+      for (const [k, v] of Object.entries(o)) filters.push(['eq', k, v])
+      return q
+    },
+    delete: () => ((mode = 'delete'), q),
+    update: () => q,
+    insert: async () => ({ error: null, status: 201 }),
+    maybeSingle: async () => ({ data: null, error: null }),
+    upsert: async (input: ServerRow | ServerRow[]) => {
+      if (table !== 'pv_rows') return { error: null, status: 201 }
+      if (server.failUpsert === 'transient') return { error: { message: 'TypeError: Failed to fetch', code: '' }, status: 0 }
+      if (typeof server.failUpsert === 'number') return { error: { message: 'Payload too large', code: '' }, status: server.failUpsert }
+      const list = Array.isArray(input) ? input : [input]
+      if (list.some((r) => server.refuseKeys.has(r.key))) return { error: { message: 'refused', code: '22P02' }, status: 400 }
+      for (const r of list) {
+        const old = server.rows.get(sk(r))
+        server.rows.set(sk(r), { ...r, data: { ...(old?.data ?? {}), ...r.data } }) // old.data || new.data
+        server.upserts.push(r)
+      }
+      return { error: null, status: 201 }
+    },
+    then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(run()).then(res, rej),
+  }
+  return q
+}
+
+vi.mock('./client', () => ({
+  supabase: {
+    from: (t: string) => query(t),
+    rpc: async (name: string) => (name === 'pv_sync_level' ? { data: 2, error: null } : { data: null, error: null }),
+    channel: () => ({ on() { return this }, subscribe() { return this }, unsubscribe() {} }),
+  },
+}))
+
+// ---------------- local database ----------------
+
+let store: SqlStore
+let runner: Sql
+vi.mock('../data', () => ({
+  db: () => store,
+  sql: () => runner,
+  refresh: () => {},
+  onLocalWrite: () => () => {},
+}))
+vi.mock('../updates', () => ({ APP_VERSION: '9.9.9' }))
+
+const sync = await import('./sync')
+const SQL = await initSqlJs()
+
+async function freshStore() {
+  const db = new SQL.Database()
+  runner = {
+    select: async (q, p = []) => {
+      const st = db.prepare(q)
+      st.bind(p as never)
+      const out: never[] = []
+      while (st.step()) out.push(st.getAsObject() as never)
+      st.free()
+      return out
+    },
+    execute: async (q, p = []) => void db.run(q, p as never),
+  }
+  store = new SqlStore(runner, () => {})
+  await store.migrate()
+}
+
+async function sharedUniverse() {
+  const u = await store.createUniverse({ name: 'Test', description: '', icon: 'globe' })
+  sync.setSyncUser('me')
+  await sync.shareUniverse(u.id, u.name)
+  return u.id
+}
+const pending = async () => ((await runner.select<{ n: number }>('SELECT count(*) AS n FROM _changes'))[0].n)
+const online = (uni: string, tbl: string, key: string) => server.rows.get(`${uni}|${tbl}|${key}`)?.data
+
+beforeEach(async () => {
+  server.rows.clear()
+  server.upserts = []
+  server.failUpsert = null
+  server.refuseKeys.clear()
+  await freshStore()
+})
+
+// ---------------- tests ----------------
+
+describe('local change log', () => {
+  it('logs changes to shared universes only', async () => {
+    const priv = await store.createUniverse({ name: 'Private', description: '', icon: 'globe' })
+    await store.createEntry(priv.id, [], 'Hidden')
+    expect(await pending()).toBe(0)
+    const uni = await sharedUniverse()
+    await store.createEntry(uni, [], 'Ana')
+    expect(await pending()).toBeGreaterThan(0)
+  })
+
+  it('mutes only the row being applied, not your other edits', async () => {
+    const uni = await sharedUniverse()
+    const a = await store.createEntry(uni, [], 'A')
+    await runner.execute('DELETE FROM _changes')
+    await runner.execute("INSERT INTO _applying (tbl, key) VALUES ('entries', ?)", [a.id])
+    await runner.execute("UPDATE entries SET summary = 'remote' WHERE id = ?", [a.id])
+    expect(await pending()).toBe(0)
+    const b = await store.createEntry(uni, [], 'B')
+    const logged = await runner.select<{ key: string }>("SELECT key FROM _changes WHERE tbl = 'entries'")
+    expect(logged.map((r) => r.key)).toContain(b.id)
+  })
+})
+
+describe('uploading', () => {
+  it('shares a universe with Web positions (each gets its own key)', async () => {
+    const u = await store.createUniverse({ name: 'Webby', description: '', icon: 'globe' })
+    const a = await store.createEntry(u.id, [], 'A')
+    const b = await store.createEntry(u.id, [], 'B')
+    await store.saveWebPositions(u.id, [
+      { entryId: a.id, x: 1, y: 2 },
+      { entryId: b.id, x: 3, y: 4 },
+    ])
+    sync.setSyncUser('me')
+    await sync.shareUniverse(u.id, u.name)
+    expect(online(u.id, 'web_positions', a.id)).toBeTruthy()
+    expect(online(u.id, 'web_positions', b.id)).toBeTruthy()
+  })
+
+  it('uploads Web position changes (keyed by entry, not id)', async () => {
+    const uni = await sharedUniverse()
+    const a = await store.createEntry(uni, [], 'A')
+    await sync.flush()
+    await store.saveWebPositions(uni, [{ entryId: a.id, x: 10, y: 20 }])
+    await sync.flush()
+    expect(online(uni, 'web_positions', a.id)).toMatchObject({ x: 10, y: 20 })
+    expect(await pending()).toBe(0)
+  })
+
+  it('sends only changed columns, so a friend’s new image survives your rename', async () => {
+    const uni = await sharedUniverse()
+    const a = await store.createEntry(uni, [], 'Ana')
+    await sync.flush()
+    // The friend adds an image (lands on the server).
+    const row = online(uni, 'entries', a.id)!
+    server.rows.set(`${uni}|entries|${a.id}`, { universe_id: uni, tbl: 'entries', key: a.id, data: { ...row, image: 'data:image/png;base64,FRIEND' } })
+    // Meanwhile you rename it.
+    await store.updateEntry(a.id, { name: 'Ana Vel' })
+    await sync.flush()
+    expect(online(uni, 'entries', a.id)).toMatchObject({ name: 'Ana Vel', image: 'data:image/png;base64,FRIEND' })
+    const last = server.upserts.at(-1)!
+    expect(Object.keys(last.data)).not.toContain('image')
+  })
+
+  it('sends the whole row when it was deleted online meanwhile', async () => {
+    const uni = await sharedUniverse()
+    const a = await store.createEntry(uni, [], 'Ana')
+    await sync.flush()
+    server.rows.delete(`${uni}|entries|${a.id}`) // the friend deleted it
+    await store.updateEntry(a.id, { summary: 'edited offline' })
+    await sync.flush()
+    expect(online(uni, 'entries', a.id)).toMatchObject({ name: 'Ana', summary: 'edited offline' })
+  })
+
+  it('keeps changes queued on connection trouble', async () => {
+    const uni = await sharedUniverse()
+    await store.createEntry(uni, [], 'Ana')
+    server.failUpsert = 'transient'
+    await sync.flush()
+    expect(await pending()).toBeGreaterThan(0)
+  })
+
+  it('skips a refused row without blocking others, and keeps it locally', async () => {
+    const uni = await sharedUniverse()
+    const bad = await store.createEntry(uni, [], 'Bad')
+    const good = await store.createEntry(uni, [], 'Good')
+    server.refuseKeys.add(bad.id)
+    await sync.flush()
+    expect(online(uni, 'entries', good.id)).toBeTruthy()
+    expect(online(uni, 'entries', bad.id)).toBeFalsy()
+    expect(await pending()).toBe(0)
+    // A download must not delete the refused (never uploaded) entry.
+    server.refuseKeys.add(bad.id)
+    await sync.pullUniverse(uni, 'owner')
+    expect(await store.getEntry(bad.id)).toBeTruthy()
+    // Once the server accepts it, it goes up on the next open.
+    server.refuseKeys.clear()
+    await sync.pullUniverse(uni, 'owner')
+    expect(online(uni, 'entries', bad.id)).toBeTruthy()
+  })
+
+  it('treats 413 Too Large as a refused row, not as connection trouble', async () => {
+    const uni = await sharedUniverse()
+    await store.createEntry(uni, [], 'Huge')
+    server.failUpsert = 413
+    await sync.flush()
+    expect(await pending()).toBe(0) // skipped, not stuck forever
+  })
+})
+
+describe('downloading', () => {
+  it('applies a friend’s change and does not echo it back', async () => {
+    const uni = await sharedUniverse()
+    const a = await store.createEntry(uni, [], 'Ana')
+    await sync.flush()
+    const row = online(uni, 'entries', a.id)!
+    server.rows.set(`${uni}|entries|${a.id}`, { universe_id: uni, tbl: 'entries', key: a.id, data: { ...row, summary: 'from friend' } })
+    const before = server.upserts.length
+    await sync.pullUniverse(uni, 'owner')
+    expect((await store.getEntry(a.id))?.summary).toBe('from friend')
+    expect(server.upserts.length).toBe(before)
+  })
+
+  it('does not overwrite your unsent edit with an incoming change', async () => {
+    const uni = await sharedUniverse()
+    const a = await store.createEntry(uni, [], 'Ana')
+    await sync.flush()
+    server.failUpsert = 'transient' // your edit can't go out yet
+    await store.updateEntry(a.id, { summary: 'mine' })
+    await sync.flush()
+    const row = online(uni, 'entries', a.id)!
+    server.rows.set(`${uni}|entries|${a.id}`, { universe_id: uni, tbl: 'entries', key: a.id, data: { ...row, summary: 'theirs' } })
+    await sync.pullUniverse(uni, 'owner')
+    expect((await store.getEntry(a.id))?.summary).toBe('mine')
+  })
+
+  it('downloads big universes completely (no rows lost between pages)', async () => {
+    const uni = await sharedUniverse()
+    const ids: string[] = []
+    for (let i = 0; i < 230; i++) ids.push((await store.createEntry(uni, [], `E${i}`)).id)
+    await sync.flush()
+    await sync.flush()
+    await sync.pullUniverse(uni, 'owner')
+    for (const id of ids) expect(await store.getEntry(id)).toBeTruthy()
+  })
+
+  it('removes rows that were deleted online', async () => {
+    const uni = await sharedUniverse()
+    const a = await store.createEntry(uni, [], 'Gone')
+    await sync.flush()
+    server.rows.delete(`${uni}|entries|${a.id}`)
+    await sync.pullUniverse(uni, 'owner')
+    expect(await store.getEntry(a.id)).toBeFalsy()
+  })
+})
+
+describe('backups', () => {
+  it('import gives images in descriptions new ids that still match their assets', async () => {
+    const u = await store.createUniverse({ name: 'Pics', description: '', icon: 'globe' })
+    const e = await store.createEntry(u.id, [], 'Ana')
+    const asset = await store.addAsset(u.id, 'data:image/png;base64,AAAA')
+    await store.updateEntry(e.id, { body: { type: 'doc', content: [{ type: 'image', attrs: { src: `asset:${asset}` } }] } as never })
+    const copy = await store.importUniverse(await store.exportUniverse(u.id))
+    const [entry] = (await store.listEntries(copy)) as { id: string }[]
+    const full = await store.getEntry(entry.id)
+    const src = JSON.stringify(full?.body).match(/asset:([0-9a-f-]{36})/)![1]
+    expect(src).not.toBe(asset)
+    expect(await store.getAsset(src)).toBe('data:image/png;base64,AAAA')
+  })
+})

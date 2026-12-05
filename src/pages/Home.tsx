@@ -8,7 +8,8 @@ import WhatsNew from '../components/WhatsNew'
 import { db, useQuery, type Universe, type UniverseExport } from '../data'
 import { openTextFile } from '../files'
 import { backUpUniverse } from '../history'
-import { APP_VERSION, installUpdate, openExternal, RELEASES_REPO, useUpdateCheck } from '../updates'
+import { APP_VERSION, installUpdate, OFFICIAL_BUILD, openExternal, RELEASES_REPO, useUpdateCheck } from '../updates'
+import { diagnostics } from '../cloud/sync'
 import { AccountButton, useProfile } from '../cloud/auth'
 import { supabase } from '../cloud/client'
 import { forgetShared, pullUniverse, sharedUniverses } from '../cloud/sync'
@@ -22,6 +23,7 @@ export default function Home() {
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
   const me = useProfile()
   const updates = useUpdateCheck()
+  const [copied, setCopied] = useState(false)
   const [installing, setInstalling] = useState<number | null>(null)
   const [shared, setShared] = useState<Map<string, string>>(new Map())
   const [remote, setRemote] = useState<{ id: string; name: string; role: string }[]>([])
@@ -226,7 +228,18 @@ export default function Home() {
           </button>
           {!updates.checking && updates.checked === 'none' && <span>You're up to date.</span>}
           {!updates.checking && updates.checked === 'error' && <span>Couldn't reach GitHub.</span>}
-          <button className="ml-auto hover:text-ink hover:underline" onClick={() => openExternal(`https://github.com/${RELEASES_REPO}/releases`)}>
+          <button
+            className="ml-auto hover:text-ink hover:underline"
+            title="Copies a short report of this device's sync state (no universe content) to paste when something isn't syncing"
+            onClick={async () => {
+              await navigator.clipboard.writeText(await diagnostics(APP_VERSION, OFFICIAL_BUILD))
+              setCopied(true)
+              setTimeout(() => setCopied(false), 2000)
+            }}
+          >
+            {copied ? 'Copied!' : 'Copy diagnostics'}
+          </button>
+          <button className="hover:text-ink hover:underline" onClick={() => openExternal(`https://github.com/${RELEASES_REPO}/releases`)}>
             All releases
           </button>
         </footer>

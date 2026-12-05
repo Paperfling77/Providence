@@ -231,7 +231,7 @@ export async function flush() {
     // Latest change per row wins; the row's current local state is what gets uploaded.
     const latest = new Map<string, Change>()
     for (const c of changes) latest.set(`${c.universe_id}|${c.tbl}|${c.key}`, c)
-    const ups: { c: Change; row: Row; hashes: Record<string, string> }[] = []
+    const ups: { c: Change; row: Row; hashes: Record<string, string>; full: Row; partial: boolean }[] = []
     const deletes: Change[] = []
     const level = await syncLevel()
     const partial = level >= 1
@@ -254,11 +254,31 @@ export async function flush() {
         ups.push({
           c,
           hashes: now,
+          full: row,
+          partial: data !== row,
           row: { universe_id: c.universe_id, tbl: c.tbl, key: c.key, data, updated_by: userId, updated_at: new Date().toISOString(), ...(level >= 2 ? { client_version: APP_VERSION } : {}) },
         })
         if (c.tbl === 'universes') await supabase.from('pv_universes').update({ name: row.name }).eq('id', c.universe_id)
       } catch (e) {
         await skip(c, e) // e.g. a row this device can't read
+      }
+    }
+
+    // A partial row only makes sense if the row still exists online. If someone deleted it while
+    // this device was offline, send the whole row instead (your edit brings it back, complete),
+    // rather than leaving a fragment online that nobody can use.
+    const partials = ups.filter((u) => u.partial)
+    const byUni = new Map<string, typeof partials>()
+    for (const u of partials) byUni.set(`${u.c.universe_id}	${u.c.tbl}`, [...(byUni.get(`${u.c.universe_id}	${u.c.tbl}`) ?? []), u])
+    for (const [k, list] of byUni) {
+      const [uni, tbl] = k.split('	')
+      for (let i = 0; i < list.length; i += 100) {
+        const part = list.slice(i, i + 100)
+        const res = await supabase.from('pv_rows').select('key').eq('universe_id', uni).eq('tbl', tbl).in('key', part.map((u) => u.c.key))
+        const error = withStatus(res)
+        if (error) throw error
+        const online = new Set(((res.data as { key: string }[]) ?? []).map((r) => r.key))
+        for (const u of part) if (!online.has(u.c.key)) u.row.data = u.full
       }
     }
 
@@ -500,6 +520,39 @@ export function subscribeUniverse(universeId: string) {
     ch.unsubscribe()
     channels.delete(universeId)
   }
+}
+
+// ---------------- diagnostics ----------------
+
+/**
+ * A plain-text report of this device's sync state (no content, no keys), for "Copy diagnostics":
+ * what's queued, what was refused, and the last problem.
+ */
+export async function diagnostics(appVersion: string, official: boolean) {
+  const lines: string[] = []
+  const [{ user_version }] = await sql().select<{ user_version: number }>('PRAGMA user_version')
+  lines.push(`Providence ${appVersion}${official ? '' : ' (local build)'} · database v${user_version}`)
+  lines.push(`Signed in: ${userId ? `yes (${userId.slice(0, 8)}…)` : 'no'} · server sync level: ${serverLevel ?? 'not checked yet'}`)
+  const shared = await sql().select<{ universe_id: string; role: string; name: string | null }>(
+    'SELECT s.universe_id, s.role, u.name FROM _shared s LEFT JOIN universes u ON u.id = s.universe_id',
+  )
+  if (!shared.length) lines.push('No shared universes on this device.')
+  for (const s of shared) {
+    const q = await sql().select<{ tbl: string; n: number; oldest: number }>(
+      'SELECT tbl, count(*) AS n, min(seq) AS oldest FROM _changes WHERE universe_id = ? GROUP BY tbl',
+      [s.universe_id],
+    )
+    const unsent = await sql().select<{ tbl: string; n: number }>('SELECT tbl, count(*) AS n FROM _unsent WHERE universe_id = ? GROUP BY tbl', [s.universe_id])
+    lines.push('')
+    lines.push(`${s.name ?? '(missing locally)'} [${s.universe_id.slice(0, 8)}…] role: ${s.role}`)
+    lines.push(`  waiting to upload: ${q.length ? q.map((r) => `${r.tbl} ${r.n}`).join(', ') : 'nothing'}`)
+    lines.push(`  refused by the server (kept here): ${unsent.length ? unsent.map((r) => `${r.tbl} ${r.n}`).join(', ') : 'none'}`)
+    lines.push(`  live updates: ${channels.has(s.universe_id) ? 'connected' : 'not connected'}`)
+  }
+  lines.push('')
+  lines.push(`Upload problem: ${uploadProblem ?? 'none'}`)
+  if (skippedList.length) lines.push(`Skipped this session:\n  ${skippedList.join('\n  ')}`)
+  return lines.join('\n')
 }
 
 // ---------------- sharing ----------------

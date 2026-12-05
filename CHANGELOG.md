@@ -3,6 +3,12 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.8
+
+- Editing an entry that someone else deleted while you were offline now restores it complete, instead of leaving a broken fragment online.
+- In shared descriptions, only the person typing saves the change (before, everyone with it open uploaded the same edit).
+- "Copy diagnostics" on the home screen copies a short report of what's waiting to sync (no universe content), to paste when something isn't syncing.
+
 ## 0.1.7
 
 - Fixed: in shared universes, your changes could stop reaching everyone else after you opened the Web (an error with saved Web positions blocked all uploads). Changes made since then are kept on your device and upload automatically after updating.

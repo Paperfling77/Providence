@@ -8,6 +8,7 @@ import { Bold, BookmarkPlus, Heading2, Search, Heading3, ImagePlus, Italic, List
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { EntrySummary, RichDoc } from '../data'
 import Collaboration from '@tiptap/extension-collaboration'
+import { ySyncPluginKey } from '@tiptap/y-tiptap'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
 import type { RoomYProvider } from '../cloud/yjsProvider'
 import { EntryLink } from './entryLink'
@@ -278,7 +279,13 @@ export default function RichEditor({
     ],
     // Shared documents get their content from the other editors / saved state (see effect below).
     content: collab ? undefined : ((content as JSONContent | null) ?? ''),
-    onUpdate: ({ editor }) => onChange(editor.getJSON() as RichDoc),
+    onUpdate: ({ editor, transaction }) => {
+      // In a shared description, changes typed by someone else arrive through the live document.
+      // Only the person who typed saves them; everyone else gets the saved text through sync,
+      // instead of every open copy uploading the same change again.
+      if (collab && (transaction.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined)?.isChangeOrigin) return
+      onChange(editor.getJSON() as RichDoc)
+    },
     editorProps: {
       // Pasted or dropped image files go into the text.
       handlePaste: (_view, e) => {
