@@ -170,7 +170,11 @@ async function deleteRow(tbl: string, key: string, universeId: string) {
     const [a, b] = key.split('|')
     await sql().execute('DELETE FROM entry_categories WHERE entry_id = ? AND category_id = ?', [a, b])
   } else if (tbl === 'maps') await sql().execute('DELETE FROM maps WHERE universe_id = ? AND owner = ?', [universeId, key])
-  else await sql().execute(`DELETE FROM ${tbl} WHERE id = ?`, [key])
+  else {
+    const t = byTable.get(tbl)
+    if (!t) return // a table this version doesn't have
+    await sql().execute(`DELETE FROM ${tbl} WHERE ${t.pk[0]} = ?`, [key])
+  }
 }
 
 async function applyMany(rows: { tbl: string; data: Row }[]) {
