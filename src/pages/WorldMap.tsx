@@ -2,7 +2,7 @@ import { ChevronRight, ExternalLink, Globe, ImagePlus, LogIn, MapPin as MapPinIc
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCursorSpace } from '../cloud/presence'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { Confirm, EntryAvatar, readImage } from '../components/ui'
+import { Confirm, EntryAvatar, Icon, readImage } from '../components/ui'
 import { db, useQuery, type EntrySummary, type MapPin } from '../data'
 import { useUniverse } from '../universeContext'
 
@@ -157,11 +157,19 @@ export default function WorldMap() {
   }
 
   // ---- placeable entries ----
-  // Places are entries whose template is marked "These are places" (Templates page).
+  // Locations are entries whose template is marked "These are locations" (Templates page).
   const placeTemplates = new Set(traits.filter((t) => t.isPlace).map((t) => t.id))
   const isPlace = (e: { id: string; templateId: string | null }) => !!e.templateId && placeTemplates.has(e.templateId)
   const canEnter = (e: { id: string; templateId: string | null }) => !!data?.owners.has(e.id) || isPlace(e)
   const pinnedHere = new Set((data?.pins ?? []).map((p) => p.entryId))
+  // Location templates hidden with the filter (remembered per universe on this device).
+  const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem(`providence.mapHidden.${universe.id}`) ?? '[]')))
+  const setHidden = (next: Set<string>) => {
+    setHiddenTypes(next)
+    localStorage.setItem(`providence.mapHidden.${universe.id}`, JSON.stringify([...next]))
+  }
+  const isHidden = (e: { templateId: string | null }) => !!e.templateId && hiddenTypes.has(e.templateId)
+  const locationTypes = traits.filter((t) => t.isPlace)
   // Entries whose Location field says they're here, but that aren't pinned on this map yet.
   const locatedHere = useMemo(() => {
     if (owner === 'world') return []
@@ -174,10 +182,16 @@ export default function WorldMap() {
     const here = new Set(locatedHere.map((e) => e.id))
     const f = q.toLowerCase()
     return entries.filter(
-      (e) => e.id !== owner && !pinnedHere.has(e.id) && !here.has(e.id) && (allEntries || !placeTemplates.size || isPlace(e)) && e.name.toLowerCase().includes(f),
+      (e) =>
+        e.id !== owner &&
+        !pinnedHere.has(e.id) &&
+        !here.has(e.id) &&
+        !isHidden(e) &&
+        (allEntries || !placeTemplates.size || isPlace(e)) &&
+        e.name.toLowerCase().includes(f),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries, allEntries, traits, q, data?.pins, owner, locatedHere])
+  }, [entries, allEntries, traits, q, data?.pins, owner, locatedHere, hiddenTypes])
 
   const goInside = (entryId: string) => nav(`/u/${universe.id}/map/${entryId}`, { state: { trail: [...trail, owner] } })
   const crumbName = (o: string) => (o === 'world' ? 'World' : (entryById.get(o)?.name ?? '?'))
@@ -259,7 +273,7 @@ export default function WorldMap() {
           {view &&
             data?.pins.map((p) => {
               const e = entryById.get(p.entryId)
-              if (!e) return null
+              if (!e || isHidden(e)) return null
               const at = dragPos?.id === p.id ? dragPos : p
               const type = e.templateId ? traitById.get(e.templateId) : undefined
               const color = type?.color || 'var(--accent)'
@@ -287,6 +301,42 @@ export default function WorldMap() {
               )
             })}
 
+          {/* Filter: show or hide each kind of location */}
+          {locationTypes.length > 0 && (
+            <div className="card absolute top-3 left-3 z-10 w-56 p-3 text-sm" onPointerDown={(ev) => ev.stopPropagation()}>
+              <div className="label">Locations</div>
+              <div className="space-y-0.5">
+                {locationTypes.map((t) => {
+                  const n = (data?.pins ?? []).filter((p) => entryById.get(p.entryId)?.templateId === t.id).length
+                  return (
+                    <label key={t.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-hover">
+                      <input
+                        type="checkbox"
+                        checked={!hiddenTypes.has(t.id)}
+                        onChange={() => {
+                          const next = new Set(hiddenTypes)
+                          if (next.has(t.id)) next.delete(t.id)
+                          else next.add(t.id)
+                          setHidden(next)
+                        }}
+                        className="accent-[var(--accent)]"
+                      />
+                      <span style={t.color ? { color: t.color } : undefined} className="text-muted">
+                        <Icon name={t.icon} className="size-3.5" />
+                      </span>
+                      <span className="flex-1 truncate">{t.name}</span>
+                      <span className="text-xs text-faint">{n}</span>
+                    </label>
+                  )
+                })}
+              </div>
+              <div className="mt-1.5 flex gap-2 px-1.5 text-xs">
+                <button className="text-accent-ink hover:underline" onClick={() => setHidden(new Set())}>All</button>
+                <button className="text-accent-ink hover:underline" onClick={() => setHidden(new Set(locationTypes.map((t) => t.id)))}>None</button>
+              </div>
+            </div>
+          )}
+
           {/* Pin preview */}
           {view && selPin && selEntry && (
             <PinCard
@@ -308,7 +358,7 @@ export default function WorldMap() {
           )}
           {!data?.pins.length && !placing && (
             <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-lg bg-surface/90 px-3 py-2 text-sm text-muted shadow-card">
-              Drag a place from the right onto the map, or click one and then click the map.
+              Drag a location from the right onto the map, or click one and then click the map.
             </div>
           )}
         </div>
@@ -324,7 +374,7 @@ export default function WorldMap() {
           </div>
           <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-muted">
             <input type="checkbox" checked={allEntries} onChange={(e) => setAllEntries(e.target.checked)} className="accent-[var(--accent)]" />
-            Show all entries, not only places
+            Show all entries, not only locations
           </label>
         </div>
         <div className="flex-1 overflow-y-auto p-2">
@@ -363,7 +413,7 @@ export default function WorldMap() {
                 const e = entryById.get(p.entryId)
                 if (!e) return null
                 return (
-                  <div key={p.id} className="group flex items-center">
+                  <div key={p.id} className={`group flex items-center ${isHidden(e) ? 'opacity-40' : ''}`} title={isHidden(e) ? 'Hidden by the filter' : undefined}>
                     <EntryRow entry={e} icon={entryIcon(e)} active={selected === p.id} onClick={() => setSelected(p.id)} />
                     {canEnter(e) && (
                       <button className="btn-ghost !p-1" title="Go inside" onClick={() => goInside(e.id)}>

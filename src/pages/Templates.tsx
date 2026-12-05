@@ -17,7 +17,7 @@ const KINDS: { kind: FieldKind; label: string }[] = [
   { kind: 'entry', label: 'Entry link' },
   { kind: 'ingredients', label: 'Ingredient list' },
   { kind: 'date', label: 'Date' },
-  { kind: 'location', label: 'Location (on maps)' },
+  { kind: 'location', label: 'Location' },
 ]
 
 export default function Templates() {
@@ -138,7 +138,7 @@ function TraitDetail({ trait }: { trait: Trait }) {
       <div className="grid grid-cols-2 gap-2">
         {(
           [
-            ['standard', LayoutList, 'Standard entry', 'Description with a fields panel beside it. For characters, places, items…'],
+            ['standard', LayoutList, 'Standard entry', 'Description with a fields panel beside it. For characters, locations, items…'],
             ['document', FileText, 'Document', 'A wide reading page with an outline, for lore, history and narrative. Fields (if any) go at the end.'],
           ] as const
         ).map(([value, Ico, label, hint]) => (
@@ -159,10 +159,10 @@ function TraitDetail({ trait }: { trait: Trait }) {
         <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={trait.isPlace} onChange={(e) => db().updateTrait(trait.id, { isPlace: e.target.checked })} />
         <span>
           <span className="flex items-center gap-1.5 text-sm font-medium">
-            <MapPinned className="size-4 text-accent" /> These are places
+            <MapPinned className="size-4 text-accent" /> These are locations
           </span>
           <span className="block text-xs text-muted">
-            Entries can have their own map, are offered for pinning on maps, and can be picked in Location fields (which put an entry on that place's map).
+            Entries can have their own map, are offered for pinning, can be filtered on maps, and can be picked in Location fields (which put an entry on that location's map).
           </span>
         </span>
       </label>
