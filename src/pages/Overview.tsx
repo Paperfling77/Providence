@@ -6,13 +6,14 @@ import { EntryAvatar, Icon, timeAgo } from '../components/ui'
 import UniverseForm from '../components/UniverseForm'
 import ShareDialog from '../cloud/ShareDialog'
 import { db } from '../data'
-import { exportFileName, saveTextFile } from '../files'
+import { backUpUniverse } from '../history'
 import { useUniverse } from '../universeContext'
 
 export default function Overview() {
   const { universe, traits, entries, entryIcon, entryKind, newEntry } = useUniverse()
   const [editing, setEditing] = useState(false)
   const [sharing, setSharing] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const recent = [...entries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8)
 
   return (
@@ -30,15 +31,23 @@ export default function Overview() {
         </button>
         <button
           className="btn-secondary"
-          title="Save this whole universe (entries, images, types, timeline, maps) to a file"
-          onClick={async () => saveTextFile(exportFileName(universe.name), JSON.stringify(await db().exportUniverse(universe.id)))}
+          title="Save the whole universe to a file and record a snapshot in History"
+          onClick={async () => (await backUpUniverse(universe)) && setNotice(`Backed up. A snapshot was added to History.`)}
         >
-          <Download className="size-3.5" /> Export
+          <Download className="size-3.5" /> Back up
         </button>
         <button className="btn-secondary" onClick={() => setEditing(true)}>
           <Pencil className="size-3.5" /> Edit
         </button>
       </div>
+
+      {notice && (
+        <div className="mt-4 flex items-center gap-2 rounded-lg border border-accent/30 bg-accent-soft px-3 py-2 text-sm text-accent-ink">
+          {notice}
+          <Link to={`/u/${universe.id}/history`} className="font-medium underline">Open History</Link>
+          <button className="ml-auto text-xs" onClick={() => setNotice(null)}>Dismiss</button>
+        </div>
+      )}
 
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
         {traits.map((t) => {

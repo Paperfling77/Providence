@@ -3,6 +3,7 @@ import { STARTER_CATEGORIES, STARTER_TRAITS, type StarterCategory } from './star
 import type {
   Category,
   Era,
+  Snapshot,
   EntryDate,
   MapInfo,
   MapPin,
@@ -170,6 +171,13 @@ const MIGRATIONS: string[][] = [
     `CREATE TABLE _sync_flag (applying INTEGER NOT NULL)`,
     `INSERT INTO _sync_flag (applying) VALUES (0)`,
     ...syncTriggers(),
+  ],
+  // v13: history snapshots (full copies of a universe, kept on this device only).
+  [
+    `CREATE TABLE _snapshots (
+      id TEXT PRIMARY KEY, universe_id TEXT NOT NULL, created_at TEXT NOT NULL, reason TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '', entry_count INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL)`,
+    `CREATE INDEX _snapshots_universe ON _snapshots (universe_id, created_at)`,
   ],
 ]
 
@@ -469,6 +477,7 @@ export class SqlStore implements DataStore {
     await this.sql.execute('DELETE FROM maps WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM map_pins WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM universes WHERE id = ?', [id])
+    await this.sql.execute('DELETE FROM _snapshots WHERE universe_id = ?', [id])
     this.onChange()
   }
 
@@ -1257,5 +1266,105 @@ export class SqlStore implements DataStore {
     }
     this.onChange()
     return newId
+  }
+
+  // ---- History ----
+
+  async listSnapshots(universeId: string) {
+    const rows = await this.sql.select(
+      'SELECT id, universe_id, created_at, reason, label, entry_count, size FROM _snapshots WHERE universe_id = ? ORDER BY created_at DESC',
+      [universeId],
+    )
+    return rows.map(
+      (r): Snapshot => ({
+        id: r.id as string,
+        universeId: r.universe_id as string,
+        createdAt: r.created_at as string,
+        reason: r.reason as Snapshot['reason'],
+        label: r.label as string,
+        entryCount: Number(r.entry_count),
+        size: Number(r.size),
+      }),
+    )
+  }
+
+  async createSnapshot(universeId: string, reason: Snapshot['reason'], label = '') {
+    const data = await this.exportUniverse(universeId)
+    const json = JSON.stringify(data)
+    const snap: Snapshot = { id: uid(), universeId, createdAt: now(), reason, label, entryCount: data.tables.entries?.length ?? 0, size: json.length }
+    await this.sql.execute(
+      'INSERT INTO _snapshots (id, universe_id, created_at, reason, label, entry_count, size, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [snap.id, universeId, snap.createdAt, reason, label, snap.entryCount, snap.size, json],
+    )
+    this.onChange()
+    return snap
+  }
+
+  async getSnapshotData(id: string) {
+    const [r] = await this.sql.select<{ data: string }>('SELECT data FROM _snapshots WHERE id = ?', [id])
+    return r ? (JSON.parse(r.data) as UniverseExport) : null
+  }
+
+  async deleteSnapshot(id: string) {
+    await this.sql.execute('DELETE FROM _snapshots WHERE id = ?', [id])
+    this.onChange()
+  }
+
+  async restoreSnapshotAsCopy(id: string) {
+    const data = await this.getSnapshotData(id)
+    if (!data) throw new Error('Snapshot not found.')
+    const [r] = await this.sql.select<{ created_at: string }>('SELECT created_at FROM _snapshots WHERE id = ?', [id])
+    const when = new Date(r.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    data.tables.universes[0] = { ...data.tables.universes[0], name: `${data.name} (${when})` }
+    return this.importUniverse(data)
+  }
+
+  async restoreSnapshot(id: string) {
+    const data = await this.getSnapshotData(id)
+    if (!data) throw new Error('Snapshot not found.')
+    const universeId = String(data.tables.universes[0].id)
+    await this.createSnapshot(universeId, 'before-restore', 'Before rolling back')
+
+    // Clear the universe's contents (keeping the universe itself), then put the snapshot's rows back
+    // with their original ids so links from elsewhere (and the online copy, if shared) still match.
+    for (const [t, where] of [...SqlStore.BACKUP_TABLES].reverse()) {
+      if (t === 'universes') continue
+      await this.sql.execute(`DELETE FROM ${t} WHERE ${where}`, [universeId])
+    }
+    const known = new Map<string, Set<string>>()
+    for (const [t] of SqlStore.BACKUP_TABLES) known.set(t, new Set((await this.sql.select<{ name: string }>(`PRAGMA table_info(${t})`)).map((c) => c.name)))
+    for (const [t] of SqlStore.BACKUP_TABLES) {
+      for (const row of data.tables[t] ?? []) {
+        const cols = Object.keys(row).filter((c) => known.get(t)!.has(c) && !(t === 'universes' && c === 'id'))
+        if (t === 'universes') {
+          await this.sql.execute(`UPDATE universes SET ${cols.map((c) => `"${c}" = ?`).join(', ')} WHERE id = ?`, [...cols.map((c) => (c === 'updated_at' ? now() : row[c])), universeId])
+        } else {
+          await this.sql.execute(`INSERT INTO ${t} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, cols.map((c) => row[c]))
+        }
+      }
+    }
+    this.onChange()
+  }
+
+  async autoSnapshot(minMinutes: number, quietSeconds: number, keepAuto: number) {
+    const rows = await this.sql.select<{ id: string; updated_at: string; last: string | null }>(
+      'SELECT u.id, u.updated_at, (SELECT MAX(created_at) FROM _snapshots s WHERE s.universe_id = u.id) AS last FROM universes u',
+    )
+    const t = Date.now()
+    for (const r of rows) {
+      const edited = new Date(r.updated_at).getTime()
+      const last = r.last ? new Date(r.last).getTime() : 0
+      const changedSince = edited > last
+      const longEnough = t - last >= minMinutes * 60_000
+      const quiet = t - edited >= quietSeconds * 1000 // wait for a pause in editing
+      if (!changedSince || !longEnough || !quiet) continue
+      await this.createSnapshot(r.id, 'auto')
+      // Keep only the newest automatic snapshots (backups and manual ones are kept until deleted).
+      await this.sql.execute(
+        `DELETE FROM _snapshots WHERE universe_id = ? AND reason = 'auto' AND id NOT IN (
+           SELECT id FROM _snapshots WHERE universe_id = ? AND reason = 'auto' ORDER BY created_at DESC LIMIT ?)`,
+        [r.id, r.id, keepAuto],
+      )
+    }
   }
 }

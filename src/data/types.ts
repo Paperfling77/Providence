@@ -182,6 +182,18 @@ export interface EntryDate {
   end: number | null
 }
 
+/** A saved copy of a whole universe at a point in time (kept on this device). */
+export interface Snapshot {
+  id: string
+  universeId: string
+  createdAt: string
+  /** auto = taken after a stretch of editing; backup = taken when backing up; manual; before-restore */
+  reason: 'auto' | 'backup' | 'manual' | 'before-restore'
+  label: string
+  entryCount: number
+  size: number // bytes of the stored copy
+}
+
 export type EraPatch = Partial<Omit<Era, 'id' | 'universeId'>>
 export type TimelineEventPatch = Partial<Omit<TimelineEvent, 'id' | 'universeId'>>
 

@@ -1,4 +1,4 @@
-import { CornerDownLeft, Home, LayoutDashboard, Waypoints, GanttChart, Map as MapIcon, Moon, Plus, Search, Sun } from 'lucide-react'
+import { CornerDownLeft, Home, LayoutDashboard, Waypoints, GanttChart, Map as MapIcon, History as HistoryIcon, Moon, Plus, Search, Sun } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { flatten, iconOf, pathTo } from '../categories'
@@ -47,6 +47,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       })),
       { id: 'overview', icon: <LayoutDashboard className="size-4" />, title: 'Go to Overview', run: go(`/u/${universe.id}`) },
       { id: 'web', icon: <Waypoints className="size-4" />, title: 'Go to Web', run: go(`/u/${universe.id}/web`) },
+      { id: 'history', icon: <HistoryIcon className="size-4" />, title: 'Go to History', run: go(`/u/${universe.id}/history`) },
       { id: 'map', icon: <MapIcon className="size-4" />, title: 'Go to World Map', run: go(`/u/${universe.id}/map`) },
       { id: 'timeline', icon: <GanttChart className="size-4" />, title: 'Go to Timeline', run: go(`/u/${universe.id}/timeline`) },
       { id: 'home', icon: <Home className="size-4" />, title: 'All universes', run: go('/') },

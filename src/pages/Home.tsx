@@ -5,7 +5,8 @@ import ThemeToggle from '../components/ThemeToggle'
 import { Confirm, Empty, Icon, timeAgo } from '../components/ui'
 import UniverseForm from '../components/UniverseForm'
 import { db, useQuery, type Universe, type UniverseExport } from '../data'
-import { exportFileName, openTextFile, saveTextFile } from '../files'
+import { openTextFile } from '../files'
+import { backUpUniverse } from '../history'
 import { AccountButton, useProfile } from '../cloud/auth'
 import { supabase } from '../cloud/client'
 import { forgetShared, pullUniverse, sharedUniverses } from '../cloud/sync'
@@ -51,10 +52,9 @@ export default function Home() {
 
   const exportOne = async (u: Universe) => {
     try {
-      const data = await db().exportUniverse(u.id)
-      if (await saveTextFile(exportFileName(u.name), JSON.stringify(data))) setNotice({ text: `Exported ${u.name}.` })
+      if (await backUpUniverse(u)) setNotice({ text: `Backed up ${u.name}. A snapshot was added to its History.` })
     } catch (e) {
-      setNotice({ text: `Export failed: ${(e as Error).message ?? e}`, error: true })
+      setNotice({ text: `Backup failed: ${(e as Error).message ?? e}`, error: true })
     }
   }
   const importOne = async () => {
@@ -158,7 +158,7 @@ export default function Home() {
                 </div>
               </Link>
               <div className="absolute top-3 right-3 flex gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
-                <button className="btn-ghost" title="Export to a file" onClick={() => exportOne(u)}>
+                <button className="btn-ghost" title="Back up to a file (also adds a snapshot to History)" onClick={() => exportOne(u)}>
                   <Download className="size-3.5" />
                 </button>
                 <button className="btn-ghost" title="Edit" onClick={() => setEditing(u)}>

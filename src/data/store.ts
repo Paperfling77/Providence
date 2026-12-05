@@ -1,6 +1,7 @@
 import type {
   Category,
   Era,
+  Snapshot,
   EntryDate,
   MapInfo,
   MapPin,
@@ -89,6 +90,18 @@ export interface DataStore {
   exportUniverse(universeId: string): Promise<UniverseExport>
   /** Adds an exported universe as a new universe (fresh ids, never overwrites). Returns its id. */
   importUniverse(data: UniverseExport): Promise<string>
+
+  // ---- History ----
+  listSnapshots(universeId: string): Promise<Snapshot[]>
+  createSnapshot(universeId: string, reason: Snapshot['reason'], label?: string): Promise<Snapshot>
+  getSnapshotData(id: string): Promise<UniverseExport | null>
+  deleteSnapshot(id: string): Promise<void>
+  /** Rolls a universe back to a snapshot (a "before-restore" snapshot is taken first). */
+  restoreSnapshot(id: string): Promise<void>
+  /** Adds a snapshot as a separate new universe. Returns its id. */
+  restoreSnapshotAsCopy(id: string): Promise<string>
+  /** Takes an automatic snapshot of each universe edited since its last one (if enough time has passed). */
+  autoSnapshot(minMinutes: number, quietSeconds: number, keepAuto: number): Promise<void>
 
   // ---- Maps ----
   getMap(universeId: string, owner: string): Promise<MapInfo | null>

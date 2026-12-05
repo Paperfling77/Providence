@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, FolderPlus, Inbox, LayoutDashboard, LayoutTemplate, GanttChart, Map as MapIcon, Pencil, Plus, Search, Waypoints } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FolderPlus, Inbox, LayoutDashboard, LayoutTemplate, GanttChart, History as HistoryIcon, Map as MapIcon, Pencil, Plus, Search, Waypoints } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router'
 import { normalize, type Calendar } from '../calendar'
@@ -173,6 +173,9 @@ export default function UniverseLayout() {
             <div className="mt-2 border-t border-line pt-2">
               <NavLink to={`/u/${uid}/templates`} className={navCls}>
                 <LayoutTemplate className="size-4" /> Templates
+              </NavLink>
+              <NavLink to={`/u/${uid}/history`} className={navCls}>
+                <HistoryIcon className="size-4" /> History
               </NavLink>
             </div>
           </nav>

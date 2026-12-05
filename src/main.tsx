@@ -2,12 +2,14 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { initStore } from './data'
+import { startAutoSnapshots } from './history'
 import './index.css'
 import './theme'
 
 const root = createRoot(document.getElementById('root')!)
 
 initStore()
+  .then(() => startAutoSnapshots())
   .then(() =>
     root.render(
       <StrictMode>

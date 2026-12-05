@@ -5,6 +5,7 @@ import Home from './pages/Home'
 import Overview from './pages/Overview'
 import Templates from './pages/Templates'
 import UniverseLayout from './pages/UniverseLayout'
+import History from './pages/History'
 import Timeline from './pages/Timeline'
 import Web from './pages/Web'
 import WorldMap from './pages/WorldMap'
@@ -20,6 +21,7 @@ export default function App() {
           <Route path="c/:cid" element={<CategoryPage />} />
           <Route path="e/:eid" element={<EntryPage />} />
           <Route path="templates" element={<Templates />} />
+          <Route path="history" element={<History />} />
           <Route path="web" element={<Web />} />
           <Route path="timeline" element={<Timeline />} />
           <Route path="map" element={<WorldMap />} />
