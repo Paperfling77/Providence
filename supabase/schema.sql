@@ -99,6 +99,14 @@ end $$;
 drop trigger if exists pv_universes_owner on pv_universes;
 create trigger pv_universes_owner after insert on pv_universes for each row execute function pv_add_owner();
 
+-- ---------- table access ----------
+-- Newer Supabase projects don't give signed-in users access to new tables automatically.
+-- These grants allow access in principle; the row-level security rules below decide which rows.
+
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on pv_profiles, pv_universes, pv_members, pv_invites, pv_rows, pv_ydocs to authenticated;
+grant execute on function pv_role(uuid), pv_is_member(uuid), pv_can_edit(uuid), pv_accept_invites() to authenticated;
+
 -- ---------- row level security ----------
 
 alter table pv_profiles enable row level security;

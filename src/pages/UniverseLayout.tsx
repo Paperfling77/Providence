@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router'
 import { normalize, type Calendar } from '../calendar'
 import { childrenOf, iconOf, subtreeIds } from '../categories'
 import { Avatar, useProfile } from '../cloud/auth'
-import { LiveCursors, PeerAvatars, RoomProvider, useViewers } from '../cloud/presence'
+import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useViewers } from '../cloud/presence'
 import { pullUniverse, sharedUniverses, subscribeUniverse } from '../cloud/sync'
 import CategoryForm from '../components/CategoryForm'
 import CommandPalette from '../components/CommandPalette'
@@ -139,15 +139,19 @@ export default function UniverseLayout() {
           <nav className="flex-1 overflow-y-auto p-2">
             <NavLink to={`/u/${uid}`} end className={navCls}>
               <LayoutDashboard className="size-4" /> Overview
+              <PageViewers path={`/u/${uid}`} />
             </NavLink>
             <NavLink to={`/u/${uid}/web`} className={navCls}>
               <Waypoints className="size-4" /> Web
+              <PageViewers path={`/u/${uid}/web`} />
             </NavLink>
             <NavLink to={`/u/${uid}/timeline`} className={navCls}>
               <GanttChart className="size-4" /> Timeline
+              <PageViewers path={`/u/${uid}/timeline`} />
             </NavLink>
             <NavLink to={`/u/${uid}/map`} className={navCls}>
               <MapIcon className="size-4" /> World Map
+              <PageViewers path={`/u/${uid}/map`} />
             </NavLink>
 
             {ctx.roots.map((c) => (
@@ -171,9 +175,11 @@ export default function UniverseLayout() {
             <div className="mt-2 border-t border-line pt-2">
               <NavLink to={`/u/${uid}/templates`} className={navCls}>
                 <LayoutTemplate className="size-4" /> Templates
+              <PageViewers path={`/u/${uid}/templates`} />
               </NavLink>
               <NavLink to={`/u/${uid}/history`} className={navCls}>
                 <HistoryIcon className="size-4" /> History
+              <PageViewers path={`/u/${uid}/history`} />
               </NavLink>
             </div>
           </nav>
@@ -265,7 +271,13 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
 
 /** Tiny avatars of people currently looking at an entry (shown in the sidebar). */
 function Viewers({ entryId }: { entryId: string }) {
-  const viewers = useViewers(entryId)
+  return <ViewerDots viewers={useViewers(entryId)} />
+}
+/** Tiny avatars of people on one of the universe's pages (Web, Timeline, …). */
+function PageViewers({ path }: { path: string }) {
+  return <ViewerDots viewers={usePageViewers(path)} />
+}
+function ViewerDots({ viewers }: { viewers: ReturnType<typeof useViewers> }) {
   if (!viewers.length) return null
   return (
     <span className="ml-auto flex -space-x-1">

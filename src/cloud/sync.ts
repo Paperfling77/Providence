@@ -44,6 +44,25 @@ export async function sharedUniverses(): Promise<Map<string, string>> {
 
 // ---------------- upload ----------------
 
+/** Splits rows into upload batches of at most ~1.5 MB (images make some rows big). */
+function sizedBatches(rows: Row[], maxBytes = 1_500_000, maxRows = 100): Row[][] {
+  const out: Row[][] = []
+  let cur: Row[] = []
+  let size = 0
+  for (const r of rows) {
+    const n = JSON.stringify(r).length
+    if (cur.length && (size + n > maxBytes || cur.length >= maxRows)) {
+      out.push(cur)
+      cur = []
+      size = 0
+    }
+    cur.push(r)
+    size += n
+  }
+  if (cur.length) out.push(cur)
+  return out
+}
+
 function schedule() {
   if (!userId) return
   clearTimeout(timer)
@@ -88,8 +107,8 @@ export async function flush() {
       else deletes.push({ universe_id: c.universe_id, tbl: c.tbl, key: c.key })
       if (c.tbl === 'universes' && row) await supabase.from('pv_universes').update({ name: row.name }).eq('id', c.universe_id)
     }
-    for (let i = 0; i < upserts.length; i += 100) {
-      const { error } = await supabase.from('pv_rows').upsert(upserts.slice(i, i + 100))
+    for (const batch of sizedBatches(upserts)) {
+      const { error } = await supabase.from('pv_rows').upsert(batch)
       if (error) throw error
     }
     for (const d of deletes) {
@@ -178,11 +197,11 @@ export async function pullUniverse(universeId: string, role: string) {
   const pendingRows = await sql().select<{ tbl: string; key: string }>('SELECT DISTINCT tbl, key FROM _changes WHERE universe_id = ?', [universeId])
   const pending = new Set(pendingRows.map((r) => `${r.tbl}|${r.key}`))
   const remote: { tbl: string; key: string; data: Row }[] = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from('pv_rows').select('tbl, key, data').eq('universe_id', universeId).range(from, from + 999)
+  for (let from = 0; ; from += 200) {
+    const { data, error } = await supabase.from('pv_rows').select('tbl, key, data').eq('universe_id', universeId).range(from, from + 199)
     if (error) throw error
     remote.push(...(data as typeof remote))
-    if (!data || data.length < 1000) break
+    if (!data || data.length < 200) break
   }
   await sql().execute('INSERT INTO _shared (universe_id, role) VALUES (?, ?) ON CONFLICT (universe_id) DO UPDATE SET role = excluded.role', [universeId, role])
   retry = await applyMany(remote.filter((r) => !pending.has(`${r.tbl}|${r.key}`)))
@@ -205,25 +224,35 @@ export async function pullUniverse(universeId: string, role: string) {
 /** Listens for other people's changes to a shared universe. Returns a stop function. */
 export function subscribeUniverse(universeId: string) {
   channels.get(universeId)?.unsubscribe()
-  let pending: { tbl: string; data: Row }[] = []
+  const fetching = new Set<string>()
   let applyTimer: number | undefined
-  const applyPending = () => {
-    const batch = [...retry, ...pending]
-    pending = []
-    applyMany(batch).then((failed) => {
-      retry = failed
-      refresh()
-    })
+  const fetchAndApply = async () => {
+    const wanted = [...fetching].map((k) => k.split('	') as [string, string])
+    fetching.clear()
+    const rows: { tbl: string; data: Row }[] = []
+    // Fetch in small groups per table (rows with images can be large).
+    const byTbl = new Map<string, string[]>()
+    for (const [t, k] of wanted) byTbl.set(t, [...(byTbl.get(t) ?? []), k])
+    for (const [t, keys] of byTbl) {
+      for (let i = 0; i < keys.length; i += 20) {
+        const { data } = await supabase.from('pv_rows').select('tbl, data').eq('universe_id', universeId).eq('tbl', t).in('key', keys.slice(i, i + 20))
+        rows.push(...((data as { tbl: string; data: Row }[]) ?? []))
+      }
+    }
+    retry = await applyMany([...retry, ...rows])
+    refresh()
   }
   const ch = supabase
     .channel(`rows:${universeId}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'pv_rows', filter: `universe_id=eq.${universeId}` }, (p) => {
       if (p.eventType === 'DELETE') return // handled below (deletes can't be filtered)
-      const r = p.new as { tbl: string; data: Row; updated_by: string | null }
+      const r = p.new as { tbl: string; key: string; data?: Row; updated_by: string | null }
       if (r.updated_by === userId) return // our own upload coming back
-      pending.push({ tbl: r.tbl, data: r.data })
+      // The live feed leaves out large rows' contents (e.g. entries with images), so always
+      // fetch the full row before applying it.
+      fetching.add(`${r.tbl}	${r.key}`)
       clearTimeout(applyTimer)
-      applyTimer = window.setTimeout(applyPending, 120)
+      applyTimer = window.setTimeout(fetchAndApply, 120)
     })
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'pv_rows' }, (p) => {
       const r = p.old as { universe_id: string; tbl: string; key: string }
@@ -254,8 +283,8 @@ export async function shareUniverse(universeId: string, name: string) {
       rows.push({ universe_id: universeId, tbl: t.tbl, key, data: row, updated_by: userId })
     }
   }
-  for (let i = 0; i < rows.length; i += 100) {
-    const { error: e } = await supabase.from('pv_rows').upsert(rows.slice(i, i + 100))
+  for (const batch of sizedBatches(rows)) {
+    const { error: e } = await supabase.from('pv_rows').upsert(batch)
     if (e) throw e
   }
   refresh()

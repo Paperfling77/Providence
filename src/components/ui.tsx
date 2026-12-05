@@ -100,7 +100,7 @@ export function EntryAvatar({
   )
 }
 
-/** Text input that only commits on blur/Enter, so typing isn't saved on every keystroke. */
+/** Text input that saves as you type (shortly after a pause) and shows other people's changes live. */
 export function InlineInput({
   value,
   onCommit,
@@ -116,16 +116,14 @@ export function InlineInput({
   placeholder?: string
   multiline?: boolean
 }) {
-  const [draft, setDraft] = useState(value)
   const ref = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
-  useEffect(() => setDraft(value), [value])
+  const { draft, setDraft, flush } = useLiveDraft(value, onCommit, ref)
   useEffect(() => {
     if (multiline && ref.current) {
       ref.current.style.height = 'auto'
       ref.current.style.height = ref.current.scrollHeight + 'px'
     }
   }, [draft, multiline])
-  const commit = () => draft !== value && onCommit(draft)
   const props = {
     ref,
     id,
@@ -133,7 +131,7 @@ export function InlineInput({
     placeholder,
     className: `w-full resize-none bg-transparent outline-none placeholder:text-faint ${className ?? ''}`,
     onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
-    onBlur: commit,
+    onBlur: flush,
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.key === 'Enter' && !(multiline && e.shiftKey)) {
         e.preventDefault()
@@ -160,6 +158,15 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
 
 /** Resizes a picked image so the database stays small. */
 export function readImage(file: File, max = 1024): Promise<string> {
+  // GIFs are kept as they are: redrawing them would freeze the animation.
+  if (file.type === 'image/gif' && file.size <= 8 * 1024 * 1024) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader()
+      r.onload = () => resolve(r.result as string)
+      r.onerror = () => reject(r.error)
+      r.readAsDataURL(file)
+    })
+  }
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => {
@@ -203,4 +210,47 @@ export function UniverseMark({
       <Icon name={universe.icon} className={iconSize} />
     </div>
   )
+}
+
+/** Animated images (GIFs) can't be cropped without losing their animation. */
+export const isGif = (src: string | null | undefined) => !!src && src.startsWith('data:image/gif')
+
+/**
+ * Draft state for a text box that saves while you type: changes are committed shortly after you
+ * pause (and on blur), so collaborators see them almost live. Updates from elsewhere replace the
+ * draft unless you're typing in this box, so nobody's typing gets overwritten mid-word.
+ */
+export function useLiveDraft(value: string, onCommit: (v: string) => void, ref: React.RefObject<HTMLElement | null>, delay = 350) {
+  const [draft, setDraftState] = useState(value)
+  const sent = useRef(value)
+  const timer = useRef<number | undefined>(undefined)
+  const latest = useRef(draft)
+  latest.current = draft
+  const commitRef = useRef(onCommit)
+  commitRef.current = onCommit
+
+  const flush = () => {
+    clearTimeout(timer.current)
+    if (latest.current !== sent.current) {
+      sent.current = latest.current
+      commitRef.current(latest.current)
+    }
+  }
+  const setDraft = (v: string) => {
+    setDraftState(v)
+    latest.current = v
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(flush, delay)
+  }
+  useEffect(() => {
+    const typingHere = ref.current && document.activeElement === ref.current
+    if (!typingHere || latest.current === sent.current) {
+      setDraftState(value)
+      latest.current = value
+    }
+    sent.current = value
+  }, [value, ref])
+  // Save anything pending when the box goes away.
+  useEffect(() => () => flush(), []) // eslint-disable-line react-hooks/exhaustive-deps
+  return { draft, setDraft, flush }
 }

@@ -1,5 +1,6 @@
 import { ChevronRight, ExternalLink, Globe, ImagePlus, LogIn, MapPin as MapPinIcon, Maximize, Search, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCursorSpace } from '../cloud/presence'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { Confirm, EntryAvatar, readImage } from '../components/ui'
 import { db, useQuery, type EntrySummary, type MapPin } from '../data'
@@ -71,6 +72,19 @@ export default function WorldMap() {
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
+
+  // Cursors of other people are placed in map coordinates, so they line up at any zoom.
+  useCursorSpace({
+    name: 'map',
+    toLocal: (cx, cy) => {
+      const r = boxRef.current?.getBoundingClientRect()
+      return r && view ? { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k } : null
+    },
+    toClient: (x, y) => {
+      const r = boxRef.current?.getBoundingClientRect()
+      return r && view ? { x: r.left + view.x + x * view.k, y: r.top + view.y + y * view.k } : { x: -9999, y: -9999 }
+    },
+  })
 
   const toMap = (cx: number, cy: number) => {
     const r = boxRef.current!.getBoundingClientRect()

@@ -51,6 +51,8 @@ export interface DataStore {
   listLinkLabels(universeId: string): Promise<string[]>
   /** Every link in a universe (for the Web). */
   listAllLinks(universeId: string): Promise<Link[]>
+  listWebPositions(universeId: string): Promise<{ entryId: string; x: number; y: number }[]>
+  saveWebPositions(universeId: string, list: { entryId: string; x: number; y: number }[], replaceAll?: boolean): Promise<void>
   createLink(universeId: string, fromId: string, toId: string, label: string): Promise<Link>
   updateLink(id: string, label: string): Promise<void>
   deleteLink(id: string): Promise<void>

@@ -52,12 +52,14 @@ export const SYNC_TABLES: { tbl: string; key: string; uni: string; pk: string[] 
   { tbl: 'timeline_events', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
   { tbl: 'maps', key: 'R.owner', uni: 'R.universe_id', pk: ['universe_id', 'owner'] },
   { tbl: 'map_pins', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+  { tbl: 'web_positions', key: 'R.entry_id', uni: 'R.universe_id', pk: ['entry_id'] },
 ]
 
 /** Triggers that log changed rows of shared universes into _changes (unless a remote change is being applied). */
-function syncTriggers(): string[] {
+function syncTriggers(only?: string[], skip: string[] = []): string[] {
   const out: string[] = []
   for (const t of SYNC_TABLES) {
+    if ((only && !only.includes(t.tbl)) || skip.includes(t.tbl)) continue
     for (const [op, row] of [['INSERT', 'NEW'], ['UPDATE', 'NEW'], ['DELETE', 'OLD']] as const) {
       const key = t.key.replaceAll('R.', `${row}.`)
       const uni = t.uni.replaceAll('R.', `${row}.`)
@@ -171,7 +173,7 @@ const MIGRATIONS: string[][] = [
     `CREATE TABLE _changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, key TEXT NOT NULL, universe_id TEXT NOT NULL)`,
     `CREATE TABLE _sync_flag (applying INTEGER NOT NULL)`,
     `INSERT INTO _sync_flag (applying) VALUES (0)`,
-    ...syncTriggers(),
+    ...syncTriggers(undefined, ['web_positions']),
   ],
   // v13: history snapshots (full copies of a universe, kept on this device only).
   [
@@ -184,6 +186,12 @@ const MIGRATIONS: string[][] = [
   [`ALTER TABLE universes ADD COLUMN image TEXT`],
   // v15: entry galleries (JSON list of { id, src, caption }).
   [`ALTER TABLE entries ADD COLUMN gallery TEXT NOT NULL DEFAULT '[]'`],
+  // v16: where each entry sits on the Web, shared so everyone sees the same layout.
+  [
+    `CREATE TABLE web_positions (entry_id TEXT PRIMARY KEY, universe_id TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL)`,
+    `CREATE INDEX web_positions_universe ON web_positions (universe_id)`,
+    ...syncTriggers(['web_positions']),
+  ],
 ]
 
 const now = () => new Date().toISOString()
@@ -472,6 +480,7 @@ export class SqlStore implements DataStore {
 
   async deleteUniverse(id: string) {
     // Explicit child deletes so it works even where foreign keys are off.
+    await this.sql.execute('DELETE FROM web_positions WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM links WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM entry_categories WHERE entry_id IN (SELECT id FROM entries WHERE universe_id = ?)', [id])
     await this.sql.execute('DELETE FROM entries WHERE universe_id = ?', [id])
@@ -799,6 +808,7 @@ export class SqlStore implements DataStore {
     await this.sql.execute('DELETE FROM entry_categories WHERE entry_id = ?', [id])
     // Its pins and its own map go; its timeline events stay, as notes with the entry's name.
     await this.sql.execute('DELETE FROM map_pins WHERE entry_id = ? OR owner = ?', [id, id])
+    await this.sql.execute('DELETE FROM web_positions WHERE entry_id = ?', [id])
     await this.sql.execute('DELETE FROM maps WHERE owner = ?', [id])
     if (e) await this.sql.execute('UPDATE timeline_events SET entry_id = NULL, title = ? WHERE entry_id = ?', [e.name, id])
     await this.sql.execute('DELETE FROM entries WHERE id = ?', [id])
@@ -850,6 +860,27 @@ export class SqlStore implements DataStore {
         other: toSummary(r),
       }),
     )
+  }
+
+  async listWebPositions(universeId: string) {
+    const rows = await this.sql.select<{ entry_id: string; x: number; y: number }>('SELECT entry_id, x, y FROM web_positions WHERE universe_id = ?', [universeId])
+    return rows.map((r) => ({ entryId: r.entry_id, x: r.x, y: r.y }))
+  }
+
+  /** Saves where entries sit on the Web (only rows that actually moved are written). */
+  async saveWebPositions(universeId: string, list: { entryId: string; x: number; y: number }[], replaceAll = false) {
+    if (replaceAll) await this.sql.execute('DELETE FROM web_positions WHERE universe_id = ?', [universeId])
+    for (const p of list) {
+      const x = Math.round(p.x * 10) / 10
+      const y = Math.round(p.y * 10) / 10
+      await this.sql.execute(
+        `INSERT INTO web_positions (entry_id, universe_id, x, y) VALUES (?, ?, ?, ?)
+         ON CONFLICT (entry_id) DO UPDATE SET x = excluded.x, y = excluded.y
+         WHERE abs(web_positions.x - excluded.x) > 0.5 OR abs(web_positions.y - excluded.y) > 0.5`,
+        [p.entryId, universeId, x, y],
+      )
+    }
+    this.onChange()
   }
 
   async listAllLinks(universeId: string) {
@@ -1218,6 +1249,7 @@ export class SqlStore implements DataStore {
     ['timeline_events', 'universe_id = ?'],
     ['maps', 'universe_id = ?'],
     ['map_pins', 'universe_id = ?'],
+    ['web_positions', 'universe_id = ?'],
   ]
 
   async exportUniverse(universeId: string): Promise<UniverseExport> {

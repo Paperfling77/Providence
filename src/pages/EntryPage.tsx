@@ -12,7 +12,7 @@ import Gallery from '../components/Gallery'
 import ImageCropper from '../components/ImageCropper'
 import RichEditor from '../components/RichEditor'
 import TraitPanel from '../components/TraitPanel'
-import { Confirm, EntryAvatar, InlineInput, readImage } from '../components/ui'
+import { Confirm, EntryAvatar, InlineInput, isGif, readImage } from '../components/ui'
 import { db, useQuery, type Entry, type EntryPatch, type RichDoc } from '../data'
 import { useUniverse } from '../universeContext'
 
@@ -87,7 +87,10 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
   const [cropSrc, setCropSrc] = useState<string | null>(null)
   const pickImage = async (f: File | undefined) => {
     if (fileRef.current) fileRef.current.value = '' // so picking the same file again still fires
-    if (f) setCropSrc(await readImage(f, 2048))
+    if (!f) return
+    const src = await readImage(f, 2048)
+    if (isGif(src)) save({ image: src }) // keep the animation: no cropping for GIFs
+    else setCropSrc(src)
   }
 
   return (
@@ -131,13 +134,13 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
                 >
                   <X className="size-3" />
                 </button>
-                <button
+                {!isGif(entry.image) && <button
                   onClick={() => setCropSrc(entry.image)}
                   title="Crop image"
                   className="absolute -right-1.5 -bottom-1.5 hidden rounded-full border border-line bg-surface p-1 text-muted group-hover:block hover:text-ink"
                 >
                   <Crop className="size-3" />
-                </button>
+                </button>}
               </>
             )}
             {cropSrc && <ImageCropper src={cropSrc} onSave={(image) => save({ image })} onClose={() => setCropSrc(null)} />}

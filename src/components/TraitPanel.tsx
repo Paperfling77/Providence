@@ -1,12 +1,12 @@
 import { Check, ChevronDown, Minus, Plus, Settings2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { allowedTemplates, type Entry, type EntryPatch, type FieldDef, type Ingredient } from '../data'
 import { formatDate, naturalPrecision, toTicks } from '../calendar'
 import { useUniverse } from '../universeContext'
 import EntryPicker from './EntryPicker'
 import { DateInput } from './timeline/TimelineDialogs'
-import { EntryAvatar, Icon } from './ui'
+import { EntryAvatar, Icon, useLiveDraft } from './ui'
 
 type Save = (patch: EntryPatch) => void
 
@@ -289,16 +289,17 @@ function DateField({ range, value, onChange }: { range: boolean; value: unknown;
   )
 }
 
-/** Input that saves on blur / Enter instead of every keystroke. */
+/** Input that saves as you type (after a short pause) and shows collaborators' changes live. */
 function CommitInput({ value, onCommit, ...rest }: { value: string; onCommit: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
+  const ref = useRef<HTMLInputElement>(null)
+  const { draft, setDraft, flush } = useLiveDraft(value, onCommit, ref)
   return (
     <input
       {...rest}
+      ref={ref}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => draft !== value && onCommit(draft)}
+      onBlur={flush}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
     />
   )

@@ -108,23 +108,79 @@ export function useViewers(entryId: string) {
   return [...new Map(peers.filter((p) => p.entryId === entryId).map((p) => [p.id, p])).values()]
 }
 
+/** People on a page (by path; `prefix` also counts its sub-pages). */
+export function usePageViewers(path: string, prefix = false) {
+  const { peers } = useRoom()
+  const on = (p: Peer) => p.path === path || (prefix && p.path.startsWith(path + '/'))
+  return [...new Map(peers.filter(on).map((p) => [p.id, p])).values()]
+}
+
 interface CursorPos {
   session: string
-  x: number // fraction of the content width
-  y: number // px from the top of the content
+  /** Which coordinate space x/y are in: "page" (scrolling page) or a page's own, e.g. "web". */
+  space: string
+  x: number
+  y: number
   path: string
   at: number
 }
 
 /**
+ * A page's own coordinate system for cursors. Pages you can zoom and drag (Web, World Map, Timeline)
+ * register one, so a cursor points at the same thing for everyone whatever their zoom or scroll.
+ */
+export interface CursorSpace {
+  name: string
+  /** Screen point → page coordinates (null = not over the page's content). */
+  toLocal: (clientX: number, clientY: number) => { x: number; y: number } | null
+  /** Page coordinates → screen point. */
+  toClient: (x: number, y: number) => { x: number; y: number }
+}
+
+let activeSpace: CursorSpace | null = null
+/** Registers the current page's cursor space while it's mounted. The functions may read refs. */
+export function useCursorSpace(space: CursorSpace) {
+  const ref = useRef(space)
+  ref.current = space
+  useEffect(() => {
+    const proxy: CursorSpace = {
+      name: space.name,
+      toLocal: (cx, cy) => ref.current.toLocal(cx, cy),
+      toClient: (x, y) => ref.current.toClient(x, y),
+    }
+    activeSpace = proxy
+    return () => {
+      if (activeSpace === proxy) activeSpace = null
+    }
+  }, [space.name])
+}
+
+/**
  * Shows other people's mouse pointers on the page you're both looking at, and sends yours.
- * `box` is the scrolling content area; positions are relative to it so different window sizes line up.
+ * Positions use the page's own coordinates when it has them (see useCursorSpace); otherwise
+ * they're relative to the scrolling content area `box`, so different window sizes line up.
  */
 export function LiveCursors({ box }: { box: RefObject<HTMLElement | null> }) {
   const { peers, channel, listen, send } = useRoom()
   const location = useLocation()
   const [cursors, setCursors] = useState<Map<string, CursorPos>>(new Map())
+  const [, setTick] = useState(0)
   const last = useRef(0)
+
+  const pageSpace = (): CursorSpace => ({
+    name: 'page',
+    toLocal: (cx, cy) => {
+      const el = box.current
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return { x: (cx - r.left) / r.width, y: cy - r.top + el.scrollTop }
+    },
+    toClient: (x, y) => {
+      const el = box.current!
+      const r = el.getBoundingClientRect()
+      return { x: r.left + x * r.width, y: r.top + y - el.scrollTop }
+    },
+  })
 
   // Receive.
   useEffect(() => {
@@ -141,45 +197,56 @@ export function LiveCursors({ box }: { box: RefObject<HTMLElement | null> }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel])
 
-  // Send (throttled).
+  // Send (throttled). Listens on the window so pages that capture the pointer still report it.
   useEffect(() => {
-    const el = box.current
-    if (!el || !channel) return
+    if (!channel) return
     const onMove = (e: PointerEvent) => {
+      const el = box.current
+      if (!el) return
+      const r = el.getBoundingClientRect()
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return
       const now = Date.now()
       if (now - last.current < 50) return
       last.current = now
-      const r = el.getBoundingClientRect()
-      send('cursor', { session: SESSION, x: (e.clientX - r.left) / r.width, y: e.clientY - r.top + el.scrollTop, path: location.pathname, at: now } satisfies CursorPos)
+      const space = activeSpace ?? pageSpace()
+      const p = space.toLocal(e.clientX, e.clientY)
+      if (!p) return
+      send('cursor', { session: SESSION, space: space.name, x: p.x, y: p.y, path: location.pathname, at: now } satisfies CursorPos)
     }
-    el.addEventListener('pointermove', onMove)
-    return () => el.removeEventListener('pointermove', onMove)
+    window.addEventListener('pointermove', onMove)
+    return () => window.removeEventListener('pointermove', onMove)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [box, channel, location.pathname])
 
+  // While cursors are shown, redraw regularly so they follow your own zooming and scrolling.
+  const visible = [...cursors.values()].filter((c) => c.path === location.pathname)
+  useEffect(() => {
+    if (!visible.length) return
+    const t = window.setInterval(() => setTick((n) => n + 1), 60)
+    return () => window.clearInterval(t)
+  }, [visible.length])
+
   const el = box.current
   if (!el) return null
-  const width = el.clientWidth
+  const bounds = el.getBoundingClientRect()
+  const space = activeSpace ?? pageSpace()
   return (
-    <div className="pointer-events-none absolute inset-0 z-50 overflow-hidden">
-      {[...cursors.values()]
-        .filter((c) => c.path === location.pathname)
-        .map((c) => {
-          const p = peers.find((x) => x.session === c.session)
-          if (!p) return null
-          return (
-            <div
-              key={c.session}
-              className="absolute transition-[left,top] duration-75 ease-linear"
-              style={{ left: c.x * width, top: c.y - el.scrollTop }}
-            >
-              <MousePointer2 className="size-5 -translate-x-0.5 -translate-y-0.5 drop-shadow" style={{ color: p.color, fill: p.color }} />
-              <span className="ml-3 rounded-md px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-white shadow" style={{ background: p.color }}>
-                {p.name}
-              </span>
-            </div>
-          )
-        })}
+    // Fixed on top of everything, so pages with their own layers (maps, the web) can't hide it.
+    <div className="pointer-events-none fixed inset-0 z-[60] overflow-hidden">
+      {visible.map((c) => {
+        const p = peers.find((x) => x.session === c.session)
+        if (!p || c.space !== space.name) return null
+        const at = space.toClient(c.x, c.y)
+        if (at.x < bounds.left - 4 || at.x > bounds.right || at.y < bounds.top - 4 || at.y > bounds.bottom) return null
+        return (
+          <div key={c.session} className="absolute transition-[left,top] duration-75 ease-linear" style={{ left: at.x, top: at.y }}>
+            <MousePointer2 className="size-5 -translate-x-0.5 -translate-y-0.5 drop-shadow" style={{ color: p.color, fill: p.color }} />
+            <span className="ml-3 rounded-md px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-white shadow" style={{ background: p.color }}>
+              {p.name}
+            </span>
+          </div>
+        )
+      })}
     </div>
   )
 }

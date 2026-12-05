@@ -1,5 +1,6 @@
 import { CalendarCog, Layers, Maximize, Plus, StickyNote } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCursorSpace } from '../cloud/presence'
 import { useNavigate } from 'react-router'
 import {
   formatDate,
@@ -201,6 +202,23 @@ export default function Timeline() {
       })
     return { eraRows, eraDepth, placed, lanes: laneEnds.length }
   }, [data, view])
+
+  // Cursors of other people: x is a moment in time, y is the position in the scrolling lanes.
+  useCursorSpace({
+    name: 'timeline',
+    toLocal: (cx, cy) => {
+      const el = boxRef.current
+      if (!el || !view) return null
+      const r = el.getBoundingClientRect()
+      return { x: view.start + (cx - r.left) / view.ppm, y: cy - r.top + el.scrollTop }
+    },
+    toClient: (x, y) => {
+      const el = boxRef.current
+      if (!el || !view) return { x: -9999, y: -9999 }
+      const r = el.getBoundingClientRect()
+      return { x: r.left + (x - view.start) * view.ppm, y: r.top + y - el.scrollTop }
+    },
+  })
 
   if (!data || !view || !layout || !cal) return <div ref={boxRef} className="h-full" />
 

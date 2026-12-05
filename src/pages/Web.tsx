@@ -1,10 +1,11 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum, type SimulationNodeDatum } from 'd3-force'
-import { ArrowRight, Crosshair, ExternalLink, Maximize, Route, Search, X } from 'lucide-react'
+import { ArrowRight, Crosshair, ExternalLink, Maximize, Route, Search, Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCursorSpace } from '../cloud/presence'
 import { useNavigate } from 'react-router'
 import { formatDate, naturalPrecision } from '../calendar'
 import { Icon } from '../components/ui'
-import { useQuery, type EntrySummary, type Link } from '../data'
+import { db, useQuery, type EntrySummary, type Link } from '../data'
 import { useUniverse } from '../universeContext'
 
 type Kind = 'manual' | 'mention' | 'field'
@@ -126,62 +127,98 @@ export default function Web() {
     return { radius: r, bridge }
   }, [links, entries])
 
-  // Re-spread properly when dot sizes change (not on every small update).
-  const lastSizes = useRef('')
-  const sizesChanged = () => {
-    const key = [...radius.values()].map((r) => Math.round(r)).join(',')
-    const changed = lastSizes.current !== '' && lastSizes.current !== key
-    lastSizes.current = key
-    return changed
-  }
+  // ---- layout: shared and stable ----
+  // Where each entry sits is saved (and synced to everyone in a shared universe). Placed entries stay
+  // put; only new ones are laid out, next to what they link to. "Tidy" lays everything out afresh.
+  const { data: saved } = useQuery((s) => s.listWebPositions(universe.id), [universe.id])
+  const [tidyRun, setTidyRun] = useState(0)
+  const tidyRef = useRef(false)
+  const shownOnce = useRef(false)
 
-  // ---- physics ----
+  // Positions others moved (or that loaded from disk) replace ours, except the node being dragged.
   useEffect(() => {
+    if (!saved) return
+    let moved = false
+    for (const p of saved) {
+      if (drag.current?.id === p.entryId) continue
+      const cur = positions.current.get(p.entryId)
+      if (cur && Math.abs(cur.x - p.x) < 1 && Math.abs(cur.y - p.y) < 1) continue
+      positions.current.set(p.entryId, { x: p.x, y: p.y })
+      const n = nodesRef.current.find((n) => n.id === p.entryId)
+      if (n) (n.x = n.fx = p.x), (n.y = n.fy = p.y)
+      moved = true
+    }
+    if (moved) setTick((t) => t + 1)
+  }, [saved])
+
+  useEffect(() => {
+    if (!saved) return
+    const tidy = tidyRef.current
+    tidyRef.current = false
+    if (tidy) positions.current.clear()
+    else for (const p of saved) if (!positions.current.has(p.entryId)) positions.current.set(p.entryId, { x: p.x, y: p.y })
+
     const nodes = graph.nodes
     const edges = graph.edges.map((e) => ({ ...e }))
     const linked = new Set(edges.flatMap((e) => [e.source as string, e.target as string]))
-    const fresh = nodes.some((n) => n.x === undefined)
     nodesRef.current = nodes
     simRef.current?.stop()
+
+    // Placed entries are pinned; new ones start beside the placed entries they link to.
+    const fresh: Node[] = []
+    for (const n of nodes) {
+      const p = positions.current.get(n.id)
+      if (p) {
+        n.x = n.fx = p.x
+        n.y = n.fy = p.y
+        continue
+      }
+      const near = edges
+        .filter((e) => e.source === n.id || e.target === n.id)
+        .map((e) => positions.current.get((e.source === n.id ? e.target : e.source) as string))
+        .filter(Boolean) as { x: number; y: number }[]
+      const ax = near.length ? near.reduce((s, p) => s + p.x, 0) / near.length : 0
+      const ay = near.length ? near.reduce((s, p) => s + p.y, 0) / near.length : 0
+      const a = Math.random() * Math.PI * 2
+      const d = near.length ? 120 : positions.current.size ? 300 : 50
+      n.x = ax + Math.cos(a) * d * Math.random()
+      n.y = ay + Math.sin(a) * d * Math.random()
+      n.fx = n.fy = null
+      fresh.push(n)
+    }
+    const first = !shownOnce.current
+    shownOnce.current = true
+    if (!fresh.length) {
+      setTick((t) => t + 1)
+      if (first && !userMoved.current) requestAnimationFrame(() => requestAnimationFrame(() => fitRef.current()))
+      return
+    }
+    const everything = fresh.length === nodes.length
+
     const sim = forceSimulation<Node, Edge>(nodes)
       .force('link', forceLink<Node, Edge>(edges).id((d) => d.id).distance((e) => 150 + (radius.get(e.source as string) ?? 16) + (radius.get(e.target as string) ?? 16)))
-      // (default link strength: weaker for well-connected entries, so hubs don't crush their clusters)
       // Repulsion only acts nearby, and a gentle pull to the middle keeps loose entries from drifting away.
       .force('charge', forceManyBody<Node>().strength((n) => -420 - 8 * (radius.get(n.id) ?? 16)).distanceMax(1000))
-      // Gentle pull to the middle; a bit firmer for entries with no links so they don't wander off.
       .force('x', forceX<Node>(0).strength((n) => (linked.has(n.id) ? 0.025 : 0.08)))
       .force('y', forceY<Node>(0).strength((n) => (linked.has(n.id) ? 0.025 : 0.08)))
       .force('collide', forceCollide<Node>((n) => (radius.get(n.id) ?? 16) + 34).strength(1).iterations(3))
-      .alpha(fresh ? 1 : sizesChanged() ? 0.5 : 0.08)
-      .alphaDecay(fresh ? 0.012 : 0.04)
+      .alpha(everything ? 1 : 0.6)
+      .alphaDecay(everything ? 0.012 : 0.03)
       .velocityDecay(0.5)
-      .on('tick', () => {
-        for (const n of nodes) positions.current.set(n.id, { x: n.x!, y: n.y! })
-        setTick((t) => t + 1)
-      })
-    // A new layout settles off-screen first (many quiet steps untangle it far better than
-    // animating from a tangle), then any remaining motion plays out live.
-    if (fresh) {
-      sim.stop()
-      for (let i = 0; i < 500 && sim.alpha() > 0.01; i++) sim.tick()
-      for (const n of nodes) positions.current.set(n.id, { x: n.x!, y: n.y! })
-      sim.alphaDecay(0.04).restart()
-      if (!userMoved.current) requestAnimationFrame(() => fitRef.current())
+      .stop()
+    // Settle off-screen (quiet steps untangle far better than animating), then pin and save.
+    for (let i = 0; i < 500 && sim.alpha() > 0.01; i++) sim.tick()
+    for (const n of nodes) {
+      positions.current.set(n.id, { x: n.x!, y: n.y! })
+      n.fx = n.x
+      n.fy = n.y
     }
     simRef.current = sim
-    // Fit the view once this layout has nearly settled, unless the user has moved it themselves.
-    let fittedThis = false
-    sim.on('tick.fit', () => {
-      if (!fittedThis && sim.alpha() < 0.03) {
-        fittedThis = true
-        if (!userMoved.current) fitRef.current()
-      }
-    })
-    return () => {
-      sim.stop()
-    }
+    setTick((t) => t + 1)
+    db().saveWebPositions(universe.id, (tidy || everything ? nodes : fresh).map((n) => ({ entryId: n.id, x: n.x!, y: n.y! })), tidy)
+    if ((first || everything) && !userMoved.current) requestAnimationFrame(() => requestAnimationFrame(() => fitRef.current()))
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph, radius])
+  }, [graph, !!saved, tidyRun])
 
   // Centre the view on first load.
   const sized = useRef(false)
@@ -220,6 +257,16 @@ export default function Web() {
     return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k }
   }
 
+  // Cursors of other people are placed in web coordinates, so they point at the same node at any zoom.
+  useCursorSpace({
+    name: 'web',
+    toLocal: (cx, cy) => (svgRef.current ? toWorld(cx, cy) : null),
+    toClient: (x, y) => {
+      const r = svgRef.current?.getBoundingClientRect()
+      return r ? { x: r.left + view.x + x * view.k, y: r.top + view.y + y * view.k } : { x: -9999, y: -9999 }
+    },
+  })
+
   useEffect(() => {
     const el = svgRef.current
     if (!el) return
@@ -247,7 +294,6 @@ export default function Web() {
       if (n) {
         n.fx = n.x
         n.fy = n.y
-        simRef.current?.alphaTarget(0.25).restart()
       }
     }
   }
@@ -261,8 +307,10 @@ export default function Web() {
       const n = nodesRef.current.find((n) => n.id === d.id)
       if (n) {
         const p = toWorld(e.clientX, e.clientY)
-        n.fx = p.x
-        n.fy = p.y
+        n.x = n.fx = p.x
+        n.y = n.fy = p.y
+        positions.current.set(n.id, p)
+        setTick((t) => t + 1)
       }
     }
   }
@@ -272,11 +320,7 @@ export default function Web() {
     if (!d) return
     if (d.mode === 'node') {
       const n = nodesRef.current.find((n) => n.id === d.id)
-      if (n) {
-        n.fx = null
-        n.fy = null
-      }
-      simRef.current?.alphaTarget(0)
+      if (n && d.moved) db().saveWebPositions(universe.id, [{ entryId: n.id, x: n.x!, y: n.y! }])
       if (!d.moved && d.id) setSelected((s) => (s === d.id ? null : d.id!))
     } else if (!d.moved) setSelected(null)
   }
@@ -474,6 +518,13 @@ export default function Web() {
 
       {/* View controls */}
       <div className="absolute right-4 bottom-4 flex gap-1">
+        <button
+          className="btn-secondary !px-2.5"
+          onClick={() => ((tidyRef.current = true), setTidyRun((n) => n + 1))}
+          title="Tidy: lay out the whole web afresh (for everyone)"
+        >
+          <Sparkles className="size-4" />
+        </button>
         <button className="btn-secondary !px-2.5" onClick={fit} title="Fit everything in view">
           <Maximize className="size-4" />
         </button>

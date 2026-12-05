@@ -33,10 +33,21 @@ export default function ShareDialog({ universe, onClose }: { universe: Universe;
     setShared(local.get(universe.id) ?? null)
     if (!local.has(universe.id)) return
     const [m, i] = await Promise.all([
-      supabase.from('pv_members').select('user_id, role, pv_profiles(name, email, color)').eq('universe_id', universe.id),
+      supabase.from('pv_members').select('user_id, role').eq('universe_id', universe.id),
       supabase.from('pv_invites').select('email, role').eq('universe_id', universe.id),
     ])
-    setMembers((m.data as unknown as Member[]) ?? [])
+    // Names come from profiles (members and profiles both point at the account, not at each other).
+    const rows = (m.data as { user_id: string; role: string }[]) ?? []
+    const ids = rows.map((r) => r.user_id)
+    const { data: profiles } = ids.length ? await supabase.from('pv_profiles').select('id, name, email, color').in('id', ids) : { data: [] }
+    const byId = new Map(((profiles as { id: string; name: string; email: string; color: string }[]) ?? []).map((p) => [p.id, p]))
+    const order = { owner: 0, editor: 1, viewer: 2 } as Record<string, number>
+    setMembers(
+      rows
+        .map((r) => ({ ...r, pv_profiles: byId.get(r.user_id) ?? null }))
+        .sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9)),
+    )
+    if (m.error) setError(m.error.message)
     setInvites((i.data as Invite[]) ?? [])
   }, [universe.id])
   useEffect(() => {

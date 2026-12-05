@@ -4,7 +4,7 @@ import type { Universe } from '../data'
 import { UNIVERSE_ICONS } from '../icons'
 import IconPicker from './IconPicker'
 import ImageCropper from './ImageCropper'
-import { Modal, readImage, UniverseMark } from './ui'
+import { isGif, Modal, readImage, UniverseMark } from './ui'
 
 export default function UniverseForm({
   initial,
@@ -60,7 +60,10 @@ export default function UniverseForm({
               onChange={async (e) => {
                 const f = e.target.files?.[0]
                 e.target.value = ''
-                if (f) setCropSrc(await readImage(f, 2048))
+                if (!f) return
+                const src = await readImage(f, 2048)
+                if (isGif(src)) (setImage(src), setShowIcons(false))
+                else setCropSrc(src)
               }}
             />
           </div>
