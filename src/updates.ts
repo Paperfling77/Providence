@@ -4,6 +4,8 @@ import { isTauri } from './data/drivers'
 /** Where releases are published. Each release is a git tag like v0.2.0 with the Windows installer attached. */
 export const RELEASES_REPO = 'Paperfling77/Providence'
 export const APP_VERSION = __APP_VERSION__
+/** True for builds made by the release workflow (not Start Providence.bat or npm run desktop). */
+export const OFFICIAL_BUILD = import.meta.env.VITE_OFFICIAL_BUILD === '1'
 
 export interface UpdateInfo {
   version: string

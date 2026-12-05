@@ -1,7 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
 import { db, onLocalWrite, refresh, sql } from '../data'
-import { SYNC_TABLES } from '../data/sqlStore'
+import { SYNC_TABLES, syncKey } from '../data/sqlStore'
 import { APP_VERSION } from '../updates'
 import { supabase } from './client'
 
@@ -105,16 +105,23 @@ const hashRow = (row: Row) => Object.fromEntries(Object.entries(row).map(([c, v]
  * Whether the server merges partial rows (set up by supabase/schema.sql, "mixed app versions").
  * Without it, sending only some columns would wipe the rest, so whole rows are sent instead.
  */
-let serverLevel: Promise<number> | null = null
-/** 0 = plain server, 1 = merges partial rows, 2 = also checks the sending app's version. */
-function syncLevel() {
-  serverLevel ??= (async () => {
-    const two = await supabase.rpc('pv_sync_level')
-    if (!two.error && typeof two.data === 'number') return two.data
-    const one = await supabase.rpc('pv_version_num', { v: '1.0.0' })
-    return one.error ? 0 : 1
-  })().catch(() => 0)
-  return serverLevel
+let serverLevel: number | null = null
+/** "Function doesn't exist" (the server just hasn't been set up for it), as opposed to a failed call. */
+const missingFn = (e: { code?: string } | null) => e?.code === 'PGRST202' || e?.code === '42883'
+/**
+ * 0 = plain server, 1 = merges partial rows, 2 = also checks the sending app's version.
+ * Only a definite answer is remembered; if the server can't be reached this throws, and the
+ * upload is retried later (rather than guessing and sending whole rows).
+ */
+async function syncLevel(): Promise<number> {
+  if (serverLevel !== null) return serverLevel
+  const two = await supabase.rpc('pv_sync_level')
+  if (!two.error && typeof two.data === 'number') return (serverLevel = two.data)
+  if (!missingFn(two.error)) throw two.error ?? new Error("Couldn't reach the server")
+  const one = await supabase.rpc('pv_version_num', { v: '1.0.0' })
+  if (!one.error) return (serverLevel = 1)
+  if (!missingFn(one.error)) throw one.error
+  return (serverLevel = 0)
 }
 
 /** Universes this device shares (with the user's role in each). */
@@ -166,16 +173,24 @@ async function readRow(tbl: string, key: string, universeId: string): Promise<Ro
 }
 
 type Change = { seq: number; tbl: string; key: string; universe_id: string }
-type Err = { code?: string; message?: string }
+type Err = { code?: string; message?: string; status?: number }
 
-/** Connection trouble and expired sign-ins fix themselves: retry. Anything else is a problem with the row. */
+/**
+ * Connection trouble, server hiccups and expired sign-ins fix themselves: retry. Anything else
+ * (the server refusing this particular row, e.g. 413 too large) is a problem with the row.
+ */
 function isTransient(e: Err) {
-  const code = e?.code ?? ''
-  if (!code || code === 'PGRST301' || code === 'PGRST303') return true
-  return /fetch|network|timeout|socket|ECONN|503|502|504/i.test(String(e?.message ?? ''))
+  const st = e?.status ?? 0
+  if (e?.code === 'PGRST301' || e?.code === 'PGRST303') return true // expired sign-in
+  if (st === 401 || st === 408 || st === 429 || st >= 500) return true
+  if (st >= 400) return false
+  // No HTTP status: the request never got an answer (offline, timed out).
+  return !e?.code || /fetch|network|timeout|socket|ECONN/i.test(String(e?.message ?? ''))
 }
 /** The server refused because this copy of Providence is older than one used in the universe. */
 const isOutdated = (e: Err) => e?.code === 'P0001'
+/** Supabase results carry the HTTP status next to the error; keep them together. */
+const withStatus = (r: { error: Err | null; status?: number }) => (r.error ? { ...r.error, status: r.status } : null)
 
 async function rowLabel(tbl: string, key: string, universeId: string) {
   try {
@@ -202,8 +217,12 @@ export async function flush() {
   const skipped: string[] = []
   const skip = async (c: Change, e: unknown) => {
     console.warn('[sync] skipped a change that could not be uploaded', c, e)
+    // Remembered as unsent: kept on this device (a download won't remove it) and retried next time.
+    await sql().execute('INSERT OR IGNORE INTO _unsent (universe_id, tbl, key) VALUES (?, ?, ?)', [c.universe_id, c.tbl, c.key])
     skipped.push(`${await rowLabel(c.tbl, c.key, c.universe_id)}: ${(e as Err)?.message ?? String(e)}`)
   }
+  const sentOk = (c: { universe_id: string; tbl: string; key: string }) =>
+    sql().execute('DELETE FROM _unsent WHERE universe_id = ? AND tbl = ? AND key = ?', [c.universe_id, c.tbl, c.key])
   try {
     // Viewers can't change the online copy; their local edits stay on their device.
     await sql().execute("DELETE FROM _changes WHERE universe_id IN (SELECT universe_id FROM _shared WHERE role = 'viewer')")
@@ -246,25 +265,34 @@ export async function flush() {
     // Upload in batches; if a batch is refused, send its rows one by one to find the bad ones.
     const byRow = new Map(ups.map((u) => [u.row, u]))
     for (const batch of sizedBatches(ups.map((u) => u.row))) {
-      const { error } = await supabase.from('pv_rows').upsert(batch)
+      const error = withStatus(await supabase.from('pv_rows').upsert(batch))
       if (!error) {
-        for (const r of batch) await setSynced(byRow.get(r)!.c.universe_id, byRow.get(r)!.c.tbl, byRow.get(r)!.c.key, byRow.get(r)!.hashes)
+        for (const r of batch) {
+          const u = byRow.get(r)!
+          await setSynced(u.c.universe_id, u.c.tbl, u.c.key, u.hashes)
+          await sentOk(u.c)
+        }
         continue
       }
       if (isTransient(error) || isOutdated(error)) throw error
       for (const r of batch) {
         const u = byRow.get(r)!
-        const { error: one } = await supabase.from('pv_rows').upsert(r)
-        if (!one) await setSynced(u.c.universe_id, u.c.tbl, u.c.key, u.hashes)
-        else if (isTransient(one) || isOutdated(one)) throw one
+        const one = withStatus(await supabase.from('pv_rows').upsert(r))
+        if (!one) {
+          await setSynced(u.c.universe_id, u.c.tbl, u.c.key, u.hashes)
+          await sentOk(u.c)
+        } else if (isTransient(one) || isOutdated(one)) throw one
         else await skip(u.c, one)
       }
     }
     for (const d of deletes) {
-      const { error } = await supabase.from('pv_rows').delete().match({ universe_id: d.universe_id, tbl: d.tbl, key: d.key })
+      const error = withStatus(await supabase.from('pv_rows').delete().match({ universe_id: d.universe_id, tbl: d.tbl, key: d.key }))
       if (error && (isTransient(error) || isOutdated(error))) throw error
       if (error) await skip(d, error)
-      else await setSynced(d.universe_id, d.tbl, d.key, null)
+      else {
+        await setSynced(d.universe_id, d.tbl, d.key, null)
+        await sentOk(d)
+      }
     }
 
     // Everything in this round was either uploaded or skipped: clear it from the log.
@@ -305,12 +333,16 @@ async function columns(tbl: string) {
   return c
 }
 
-async function withLoggingOff<T>(fn: () => Promise<T>): Promise<T> {
-  await sql().execute('UPDATE _sync_flag SET applying = 1')
+/**
+ * Writes someone else's change to one row without logging it for upload (so it doesn't bounce
+ * back). Only that row is muted; your own edits to other rows meanwhile are still logged.
+ */
+async function asRemote<T>(tbl: string, key: string, fn: () => Promise<T>): Promise<T> {
+  await sql().execute('INSERT OR IGNORE INTO _applying (tbl, key) VALUES (?, ?)', [tbl, key])
   try {
     return await fn()
   } finally {
-    await sql().execute('UPDATE _sync_flag SET applying = 0')
+    await sql().execute('DELETE FROM _applying WHERE tbl = ? AND key = ?', [tbl, key])
   }
 }
 
@@ -328,10 +360,12 @@ async function applyRow(universeId: string, tbl: string, key: string, data: Row)
     cols = cols.filter((c) => !dirty.has(c))
   }
   const set = cols.filter((c) => !t.pk.includes(c))
-  await sql().execute(
-    `INSERT INTO ${tbl} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})
-     ON CONFLICT (${t.pk.join(', ')}) DO ${set.length ? `UPDATE SET ${set.map((c) => `"${c}" = excluded."${c}"`).join(', ')}` : 'NOTHING'}`,
-    cols.map((c) => data[c] as unknown),
+  await asRemote(tbl, key, () =>
+    sql().execute(
+      `INSERT INTO ${tbl} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})
+       ON CONFLICT (${t.pk.join(', ')}) DO ${set.length ? `UPDATE SET ${set.map((c) => `"${c}" = excluded."${c}"`).join(', ')}` : 'NOTHING'}`,
+      cols.map((c) => data[c] as unknown),
+    ),
   )
   // What we just took from the server now counts as in step with it.
   const hashes = { ...(before ?? {}) }
@@ -344,29 +378,27 @@ async function applyRow(universeId: string, tbl: string, key: string, data: Row)
 }
 
 async function deleteRow(tbl: string, key: string, universeId: string) {
+  const t = byTable.get(tbl)
+  if (!t) return // a table this version doesn't have
   await setSynced(universeId, tbl, key, null)
-  if (tbl === 'entry_categories') {
-    const [a, b] = key.split('|')
-    await sql().execute('DELETE FROM entry_categories WHERE entry_id = ? AND category_id = ?', [a, b])
-  } else if (tbl === 'maps') await sql().execute('DELETE FROM maps WHERE universe_id = ? AND owner = ?', [universeId, key])
-  else {
-    const t = byTable.get(tbl)
-    if (!t) return // a table this version doesn't have
-    await sql().execute(`DELETE FROM ${tbl} WHERE ${t.pk[0]} = ?`, [key])
-  }
+  await asRemote(tbl, key, async () => {
+    if (tbl === 'entry_categories') {
+      const [a, b] = key.split('|')
+      await sql().execute('DELETE FROM entry_categories WHERE entry_id = ? AND category_id = ?', [a, b])
+    } else if (tbl === 'maps') await sql().execute('DELETE FROM maps WHERE universe_id = ? AND owner = ?', [universeId, key])
+    else await sql().execute(`DELETE FROM ${tbl} WHERE ${t.pk[0]} = ?`, [key])
+  })
 }
 
 async function applyMany(rows: RemoteRow[]) {
   const failed: typeof rows = []
-  await withLoggingOff(async () => {
-    for (const r of [...rows].sort((a, b) => ORDER.indexOf(a.tbl) - ORDER.indexOf(b.tbl))) {
-      try {
-        await applyRow(r.universeId, r.tbl, r.key, r.data)
-      } catch {
-        failed.push(r)
-      }
+  for (const r of [...rows].sort((a, b) => ORDER.indexOf(a.tbl) - ORDER.indexOf(b.tbl))) {
+    try {
+      await applyRow(r.universeId, r.tbl, r.key, r.data)
+    } catch {
+      failed.push(r)
     }
-  })
+  }
   return failed
 }
 
@@ -375,13 +407,26 @@ async function applyMany(rows: RemoteRow[]) {
  * have it yet) and removes local rows that were deleted online while away.
  */
 export async function pullUniverse(universeId: string, role: string) {
+  // Changes the server refused before get another try now.
+  await sql().execute('INSERT INTO _changes (tbl, key, universe_id) SELECT tbl, key, universe_id FROM _unsent WHERE universe_id = ?', [universeId])
   // Upload our own unsent edits first, and never overwrite rows that still have unsent edits.
   await flush()
-  const pendingRows = await sql().select<{ tbl: string; key: string }>('SELECT DISTINCT tbl, key FROM _changes WHERE universe_id = ?', [universeId])
+  const pendingRows = await sql().select<{ tbl: string; key: string }>(
+    'SELECT tbl, key FROM _changes WHERE universe_id = ? UNION SELECT tbl, key FROM _unsent WHERE universe_id = ?',
+    [universeId, universeId],
+  )
   const pending = new Set(pendingRows.map((r) => `${r.tbl}|${r.key}`))
   const remote: { tbl: string; key: string; data: Row }[] = []
+  // Pages in a fixed order: without one, pages can overlap or skip rows, and skipped rows would
+  // look deleted online.
   for (let from = 0; ; from += 200) {
-    const { data, error } = await supabase.from('pv_rows').select('tbl, key, data').eq('universe_id', universeId).range(from, from + 199)
+    const { data, error } = await supabase
+      .from('pv_rows')
+      .select('tbl, key, data')
+      .eq('universe_id', universeId)
+      .order('tbl')
+      .order('key')
+      .range(from, from + 199)
     if (error) throw error
     remote.push(...(data as typeof remote))
     if (!data || data.length < 200) break
@@ -393,14 +438,13 @@ export async function pullUniverse(universeId: string, role: string) {
   // Remove local rows that no longer exist online.
   const have = new Set(remote.map((r) => `${r.tbl}|${r.key}`))
   const local = await db().exportUniverse(universeId)
-  await withLoggingOff(async () => {
-    for (const t of [...SYNC_TABLES].reverse()) {
-      for (const row of local.tables[t.tbl] ?? []) {
-        const key = t.tbl === 'entry_categories' ? `${row.entry_id}|${row.category_id}` : t.tbl === 'maps' ? String(row.owner) : String(row.id)
-        if (!have.has(`${t.tbl}|${key}`) && !pending.has(`${t.tbl}|${key}`)) await deleteRow(t.tbl, key, universeId)
-      }
+  for (const t of [...SYNC_TABLES].reverse()) {
+    if (t.tbl === 'universes') continue // never remove the universe itself this way
+    for (const row of local.tables[t.tbl] ?? []) {
+      const key = syncKey(t.tbl, row)
+      if (!have.has(`${t.tbl}|${key}`) && !pending.has(`${t.tbl}|${key}`)) await deleteRow(t.tbl, key, universeId)
     }
-  })
+  }
   refresh()
 }
 
@@ -418,7 +462,15 @@ export function subscribeUniverse(universeId: string) {
     for (const [t, k] of wanted) byTbl.set(t, [...(byTbl.get(t) ?? []), k])
     for (const [t, keys] of byTbl) {
       for (let i = 0; i < keys.length; i += 20) {
-        const { data } = await supabase.from('pv_rows').select('tbl, key, data').eq('universe_id', universeId).eq('tbl', t).in('key', keys.slice(i, i + 20))
+        const part = keys.slice(i, i + 20)
+        const { data, error } = await supabase.from('pv_rows').select('tbl, key, data').eq('universe_id', universeId).eq('tbl', t).in('key', part)
+        if (error) {
+          // Couldn't fetch (e.g. a connection blip): ask again shortly instead of losing the change.
+          for (const k of part) fetching.add(`${t}\t${k}`)
+          clearTimeout(applyTimer)
+          applyTimer = window.setTimeout(fetchAndApply, 3000)
+          continue
+        }
         rows.push(...((data as { tbl: string; key: string; data: Row }[]) ?? []).map((r) => ({ ...r, universeId })))
       }
     }
@@ -440,7 +492,7 @@ export function subscribeUniverse(universeId: string) {
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'pv_rows' }, (p) => {
       const r = p.old as { universe_id: string; tbl: string; key: string }
       if (r.universe_id !== universeId) return
-      withLoggingOff(() => deleteRow(r.tbl, r.key, universeId)).then(refresh)
+      deleteRow(r.tbl, r.key, universeId).then(refresh, (e) => console.warn('[sync] remote delete failed', e))
     })
     .subscribe()
   channels.set(universeId, ch)
@@ -463,7 +515,7 @@ export async function shareUniverse(universeId: string, name: string) {
   const rows: Row[] = []
   for (const t of SYNC_TABLES) {
     for (const row of data.tables[t.tbl] ?? []) {
-      const key = t.tbl === 'entry_categories' ? `${row.entry_id}|${row.category_id}` : t.tbl === 'maps' ? String(row.owner) : String(row.id)
+      const key = syncKey(t.tbl, row)
       rows.push({ universe_id: universeId, tbl: t.tbl, key, data: row, updated_by: userId, ...(level >= 2 ? { client_version: APP_VERSION } : {}) })
     }
   }
@@ -481,5 +533,6 @@ export async function forgetShared(universeId: string) {
   channels.delete(universeId)
   await sql().execute('DELETE FROM _shared WHERE universe_id = ?', [universeId])
   await sql().execute('DELETE FROM _changes WHERE universe_id = ?', [universeId])
+  await sql().execute('DELETE FROM _unsent WHERE universe_id = ?', [universeId])
   refresh()
 }

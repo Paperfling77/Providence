@@ -7,6 +7,12 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 
 - Fixed: in shared universes, your changes could stop reaching everyone else after you opened the Web (an error with saved Web positions blocked all uploads). Changes made since then are kept on your device and upload automatically after updating.
 - Uploads no longer get stuck: if one change can't be uploaded, it's skipped with a warning at the top of the universe and everything else carries on. Connection problems are retried, and if your copy is out of date you're told to update.
+- Sync is sturdier: changes the server refuses are kept on your device and tried again (never removed by a download), downloads can no longer miss rows and delete them locally, your own edits made while someone else's change arrives are no longer lost, and other people's changes are re-fetched after a connection blip.
+- Large pictures or sounds the server can't take no longer hold up everything else.
+- Sharing a universe works again after its Web has been opened.
+- Pictures in descriptions are stored separately, so they reach people editing at the same time.
+- Typing a space in a name or summary no longer gets swallowed when you pause.
+- Test builds made on your own computer no longer stop others in a shared universe from editing.
 
 ## 0.1.6
 

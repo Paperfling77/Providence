@@ -13,16 +13,78 @@ import type { RoomYProvider } from '../cloud/yjsProvider'
 import { EntryLink } from './entryLink'
 import { ProperNounSpellcheck } from './properNounSpellcheck'
 import { openExternal } from '../updates'
+import { db } from '../data'
 import { EntryAvatar, Modal, readImage } from './ui'
 
-/** Puts image files into the text at the cursor (downscaled; GIFs keep their animation). */
+/** Which universe an editor's images are stored in. */
+const editorUniverse = new WeakMap<Editor, string>()
+
+/**
+ * Puts image files into the text at the cursor (downscaled; GIFs keep their animation). The image
+ * itself is stored as a separate asset and the text only holds "asset:<id>", so descriptions stay
+ * small enough for live co-editing (big pictures inside the text didn't reach other people).
+ */
 async function insertImages(editor: Editor, files: File[], pos?: number) {
+  const universeId = editorUniverse.get(editor)
   for (const f of files.filter((f) => f.type.startsWith('image/'))) {
-    const src = await readImage(f, 1600)
+    const data = await readImage(f, 1600)
+    const src = universeId ? `asset:${await db().addAsset(universeId, data)}` : data
     const chain = editor.chain().focus()
     ;(pos != null ? chain.insertContentAt(pos, { type: 'image', attrs: { src } }) : chain.setImage({ src })).run()
   }
 }
+
+/** Looks up an asset's picture (waiting a while if it hasn't synced to this device yet). */
+const assetCache = new Map<string, Promise<string | null>>()
+function resolveAsset(id: string): Promise<string | null> {
+  let p = assetCache.get(id)
+  if (!p) {
+    p = (async () => {
+      for (let i = 0; i < 90; i++) {
+        const d = await db().getAsset(id)
+        if (d) return d
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+      return null
+    })()
+    p.then((d) => d ?? assetCache.delete(id))
+    assetCache.set(id, p)
+  }
+  return p
+}
+
+/** Images whose src may be "asset:<id>" (stored separately) or an ordinary URL / data URL. */
+const AssetImage = Image.extend({
+  addNodeView() {
+    return ({ node }) => {
+      const img = document.createElement('img')
+      let cur = ''
+      const show = (src: string, alt: string | null) => {
+        if (alt) img.alt = alt
+        if (src === cur) return
+        cur = src
+        if (src.startsWith('asset:')) {
+          img.removeAttribute('src')
+          img.classList.add('asset-loading')
+          resolveAsset(src.slice(6)).then((d) => {
+            if (cur !== src) return
+            img.classList.remove('asset-loading')
+            if (d) img.src = d
+          })
+        } else img.src = src
+      }
+      show(node.attrs.src as string, node.attrs.alt as string | null)
+      return {
+        dom: img,
+        update: (n) => {
+          if (n.type !== node.type) return false
+          show(n.attrs.src as string, n.attrs.alt as string | null)
+          return true
+        },
+      }
+    }
+  },
+})
 
 type Item = { entry: EntrySummary; icon: string; kind: string }
 
@@ -129,6 +191,7 @@ export default function RichEditor({
   onOpenMention,
   collab,
   editable = true,
+  universeId,
 }: {
   content: RichDoc | null
   onChange: (doc: RichDoc) => void
@@ -138,6 +201,8 @@ export default function RichEditor({
   collab?: { provider: RoomYProvider; user: { name: string; color: string }; seed: boolean }
   /** False = read-only (view mode); @mentions still open their entries. */
   editable?: boolean
+  /** Where images added to the text are stored. */
+  universeId?: string
 }) {
   const candRef = useRef(candidates)
   candRef.current = candidates
@@ -159,7 +224,7 @@ export default function RichEditor({
         ? [Collaboration.configure({ document: collab.provider.doc }), CollaborationCaret.configure({ provider: collab.provider, user: collab.user })]
         : []),
       ProperNounSpellcheck,
-      Image.configure({ allowBase64: true }),
+      AssetImage.configure({ allowBase64: true }),
       EntryLink.extend({
         addKeyboardShortcuts: () => ({ 'Mod-Shift-l': () => (linkerRef.current(), true) }),
       }),
@@ -238,6 +303,7 @@ export default function RichEditor({
   const seeded = useRef(false)
   const editorRef = useRef<Editor | null>(null)
   editorRef.current = editor
+  if (editor && universeId) editorUniverse.set(editor, universeId)
 
   // Web addresses written before links were supported become links too (once the text has loaded).
   useEffect(() => {

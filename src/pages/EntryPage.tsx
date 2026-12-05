@@ -184,6 +184,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
           <RichEditor
             key={collab ? 'live' : 'local'}
             editable={editing}
+            universeId={universe.id}
             collab={collab && me ? { provider: collab.provider, seed: collab.seed, user: { name: me.name, color: me.color } } : undefined}
             content={entry.body}
             candidates={() => entries.filter((e) => e.id !== entry.id).map((e) => ({ entry: e, icon: entryIcon(e), kind: entryKind(e) }))}

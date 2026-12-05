@@ -87,6 +87,8 @@ export interface DataStore {
   listEntryDates(universeId: string): Promise<EntryDate[]>
   listEntryPlaces(universeId: string): Promise<EntryPlace[]>
   listFieldValues(fieldId: string): Promise<{ entryId: string; value: unknown }[]>
+  addAsset(universeId: string, data: string): Promise<string>
+  getAsset(id: string): Promise<string | null>
   createEvent(universeId: string, input: Omit<TimelineEvent, 'id' | 'universeId'>): Promise<TimelineEvent>
   updateEvent(id: string, patch: TimelineEventPatch): Promise<void>
   deleteEvent(id: string): Promise<void>

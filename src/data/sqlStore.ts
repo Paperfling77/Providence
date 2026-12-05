@@ -54,9 +54,22 @@ export const SYNC_TABLES: { tbl: string; key: string; uni: string; pk: string[] 
   { tbl: 'maps', key: 'R.owner', uni: 'R.universe_id', pk: ['universe_id', 'owner'] },
   { tbl: 'map_pins', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
   { tbl: 'web_positions', key: 'R.entry_id', uni: 'R.universe_id', pk: ['entry_id'] },
+  { tbl: 'assets', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
 ]
 
-/** Triggers that log changed rows of shared universes into _changes (unless a remote change is being applied). */
+/** A row's sync key (as the triggers compute it), from its column values. */
+export function syncKey(tbl: string, row: Record<string, unknown>) {
+  if (tbl === 'entry_categories') return `${row.entry_id}|${row.category_id}`
+  if (tbl === 'maps') return String(row.owner)
+  const t = SYNC_TABLES.find((x) => x.tbl === tbl)
+  return String(row[t?.pk[0] ?? 'id'])
+}
+
+/**
+ * Triggers that log changed rows of shared universes into _changes. A row that is being written
+ * because of someone else's change is listed in _applying while it's written, and isn't logged
+ * (only that row: your own edits at the same moment still are).
+ */
 function syncTriggers(only?: string[], skip: string[] = []): string[] {
   const out: string[] = []
   for (const t of SYNC_TABLES) {
@@ -66,7 +79,7 @@ function syncTriggers(only?: string[], skip: string[] = []): string[] {
       const uni = t.uni.replaceAll('R.', `${row}.`)
       out.push(
         `CREATE TRIGGER sync_${t.tbl}_${op.toLowerCase()} AFTER ${op} ON ${t.tbl}
-         WHEN (SELECT applying FROM _sync_flag) = 0
+         WHEN (SELECT applying FROM _sync_flag) = 0 AND NOT EXISTS (SELECT 1 FROM _applying WHERE tbl = '${t.tbl}' AND key = ${key})
          BEGIN
            INSERT INTO _changes (tbl, key, universe_id)
              SELECT '${t.tbl}', ${key}, u FROM (SELECT ${uni} AS u) WHERE u IN (SELECT universe_id FROM _shared);
@@ -174,7 +187,8 @@ const MIGRATIONS: string[][] = [
     `CREATE TABLE _changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, key TEXT NOT NULL, universe_id TEXT NOT NULL)`,
     `CREATE TABLE _sync_flag (applying INTEGER NOT NULL)`,
     `INSERT INTO _sync_flag (applying) VALUES (0)`,
-    ...syncTriggers(undefined, ['web_positions']),
+    `CREATE TABLE IF NOT EXISTS _applying (tbl TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (tbl, key))`,
+    ...syncTriggers(undefined, ['web_positions', 'assets']),
   ],
   // v13: history snapshots (full copies of a universe, kept on this device only).
   [
@@ -191,6 +205,7 @@ const MIGRATIONS: string[][] = [
   [
     `CREATE TABLE web_positions (entry_id TEXT PRIMARY KEY, universe_id TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL)`,
     `CREATE INDEX web_positions_universe ON web_positions (universe_id)`,
+    `CREATE TABLE IF NOT EXISTS _applying (tbl TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (tbl, key))`,
     ...syncTriggers(['web_positions']),
   ],
   // v17: audio clips on entries; template layouts (document templates for long-form lore).
@@ -200,6 +215,17 @@ const MIGRATIONS: string[][] = [
   [`CREATE TABLE _synced (universe_id TEXT NOT NULL, tbl TEXT NOT NULL, key TEXT NOT NULL, hashes TEXT NOT NULL, PRIMARY KEY (universe_id, tbl, key))`],
   // v19: templates whose entries are places (own maps, pinning); was "the template named Location".
   [`ALTER TABLE traits ADD COLUMN is_place INTEGER NOT NULL DEFAULT 0`, `UPDATE traits SET is_place = 1 WHERE lower(name) = 'location'`],
+  // v20: sync fixes. Per-row "being applied" marks (instead of one global switch that also hid your
+  // own edits), a list of changes the server refused (kept, retried, never deleted by a download),
+  // and images in descriptions stored as separate synced assets instead of inside the text.
+  [
+    `CREATE TABLE IF NOT EXISTS _applying (tbl TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (tbl, key))`,
+    `CREATE TABLE IF NOT EXISTS _unsent (universe_id TEXT NOT NULL, tbl TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (universe_id, tbl, key))`,
+    `CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, universe_id TEXT NOT NULL, data TEXT NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS assets_universe ON assets (universe_id)`,
+    ...SYNC_TABLES.flatMap((t) => ['insert', 'update', 'delete'].map((op) => `DROP TRIGGER IF EXISTS sync_${t.tbl}_${op}`)),
+    ...syncTriggers(),
+  ],
 ]
 
 const now = () => new Date().toISOString()
@@ -508,6 +534,7 @@ export class SqlStore implements DataStore {
   async deleteUniverse(id: string) {
     // Explicit child deletes so it works even where foreign keys are off.
     await this.sql.execute('DELETE FROM web_positions WHERE universe_id = ?', [id])
+    await this.sql.execute('DELETE FROM assets WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM links WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM entry_categories WHERE entry_id IN (SELECT id FROM entries WHERE universe_id = ?)', [id])
     await this.sql.execute('DELETE FROM entries WHERE universe_id = ?', [id])
@@ -1171,6 +1198,18 @@ export class SqlStore implements DataStore {
     )
   }
 
+  /** Stores an image (data URL) for use inside descriptions; returns its id. Synced like other rows. */
+  async addAsset(universeId: string, data: string) {
+    const id = uid()
+    await this.sql.execute('INSERT INTO assets (id, universe_id, data) VALUES (?, ?, ?)', [id, universeId, data])
+    return id
+  }
+
+  async getAsset(id: string) {
+    const r = await this.sql.select<{ data: string }>('SELECT data FROM assets WHERE id = ?', [id])
+    return r[0]?.data ?? null
+  }
+
   /** Each entry's value for one field (entries that have a value). */
   async listFieldValues(fieldId: string) {
     const [f] = await this.sql.select<{ trait_id: string }>('SELECT trait_id FROM field_defs WHERE id = ?', [fieldId])
@@ -1316,6 +1355,7 @@ export class SqlStore implements DataStore {
     ['maps', 'universe_id = ?'],
     ['map_pins', 'universe_id = ?'],
     ['web_positions', 'universe_id = ?'],
+    ['assets', 'universe_id = ?'],
   ]
 
   async exportUniverse(universeId: string): Promise<UniverseExport> {

@@ -38,6 +38,9 @@ jobs:
           # Signs the update so the app's in-app updater can verify it (see README).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          # Marks this as an official release (local builds don't announce their version to
+          # shared universes, so an unreleased build can't lock others out of editing).
+          VITE_OFFICIAL_BUILD: '1'
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Providence ${{ github.ref_name }}

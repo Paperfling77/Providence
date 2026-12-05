@@ -6,7 +6,7 @@ import { childrenOf, iconOf, subtreeIds } from '../categories'
 import { Avatar, useProfile } from '../cloud/auth'
 import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useRoom, useViewers } from '../cloud/presence'
 import { supabase } from '../cloud/client'
-import { APP_VERSION, isNewer } from '../updates'
+import { APP_VERSION, isNewer, OFFICIAL_BUILD } from '../updates'
 import { pullUniverse, sharedUniverses, subscribeUniverse, useSkippedUploads, useUploadProblem } from '../cloud/sync'
 import CategoryForm from '../components/CategoryForm'
 import CommandPalette from '../components/CommandPalette'
@@ -61,7 +61,9 @@ export default function UniverseLayout() {
     setNewerVersion(null)
     if (!role || !me) return
     let live = true
-    supabase.rpc('pv_note_version', { u: uid, v: APP_VERSION }).then(({ data: v, error }) => {
+    // Local builds only check (they report 0.0.0), so a not-yet-released version can't make the
+    // server refuse everyone else's edits.
+    supabase.rpc('pv_note_version', { u: uid, v: OFFICIAL_BUILD ? APP_VERSION : '0.0.0' }).then(({ data: v, error }) => {
       // (If the server hasn't been set up for this yet, carry on as before.)
       if (live && !error && typeof v === 'string' && isNewer(v, APP_VERSION)) setNewerVersion(v)
     })

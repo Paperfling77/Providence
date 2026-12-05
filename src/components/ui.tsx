@@ -244,6 +244,9 @@ export function useLiveDraft(value: string, onCommit: (v: string) => void, ref: 
   }
   useEffect(() => {
     const typingHere = ref.current && document.activeElement === ref.current
+    // Our own save coming back tidied (e.g. trimmed "Steel " → "Steel") while still typing: keep
+    // what's in the box, or the space you just typed would vanish.
+    if (typingHere && value !== sent.current && value === sent.current.trim()) return
     if (!typingHere || latest.current === sent.current) {
       setDraftState(value)
       latest.current = value

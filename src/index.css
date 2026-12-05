@@ -177,6 +177,10 @@ body {
     margin: 1rem auto;
     border-radius: 0.5rem;
   }
+  .ProseMirror img.asset-loading {
+    min-height: 6rem;
+    background: var(--sunken);
+  }
   .ProseMirror img.ProseMirror-selectednode {
     outline: 2px solid var(--accent);
   }
