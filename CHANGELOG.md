@@ -6,7 +6,7 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 ## 0.1.6
 
 - Location templates: on the Templates page, tick "These are locations" on any template (cities, regions, planets…). Its entries can have their own map, are offered for pinning, and get a map button on their page.
-- Map filter: show or hide each kind of location on maps, like the Web's template filter.
+- Map filter: show or hide locations on maps by template, or sort by a dropdown field such as Kind (City, Region…) if you use one Location template for everything.
 - New Location field: pick where an entry is (the starter Character's Home now works this way). The entry is then listed on that location's map under "Located here", ready to pin, much like Date fields put entries on the timeline.
 - Fixed: in shared universes, GIFs, images and sounds you added could vanish a few seconds later. Changes now sync piece by piece, so someone else's edit to the same entry no longer undoes yours.
 - Fixed: after a dropped connection you could stop showing up for others on entries until you reopened the universe. Unfiled shows who is on entries that aren't in a folder.

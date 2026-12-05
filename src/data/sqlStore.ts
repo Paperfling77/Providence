@@ -1171,6 +1171,16 @@ export class SqlStore implements DataStore {
     )
   }
 
+  /** Each entry's value for one field (entries that have a value). */
+  async listFieldValues(fieldId: string) {
+    const [f] = await this.sql.select<{ trait_id: string }>('SELECT trait_id FROM field_defs WHERE id = ?', [fieldId])
+    if (!f) return []
+    const rows = await this.sql.select<{ id: string; fields: string }>('SELECT id, fields FROM entries WHERE template_id = ?', [f.trait_id])
+    return rows
+      .map((r) => ({ entryId: r.id, value: (JSON.parse(r.fields || '{}') as FieldValues)[fieldId] }))
+      .filter((r) => r.value !== undefined && r.value !== null && r.value !== '')
+  }
+
   /** Entries placed somewhere by a Location field. */
   async listEntryPlaces(universeId: string) {
     const traits = await this.listTraits(universeId)

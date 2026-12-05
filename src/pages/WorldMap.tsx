@@ -162,14 +162,36 @@ export default function WorldMap() {
   const isPlace = (e: { id: string; templateId: string | null }) => !!e.templateId && placeTemplates.has(e.templateId)
   const canEnter = (e: { id: string; templateId: string | null }) => !!data?.owners.has(e.id) || isPlace(e)
   const pinnedHere = new Set((data?.pins ?? []).map((p) => p.entryId))
-  // Location templates hidden with the filter (remembered per universe on this device).
-  const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem(`providence.mapHidden.${universe.id}`) ?? '[]')))
+  // ---- filter: show/hide pins by location template, or by a dropdown field such as "Kind" ----
+  // Both choices are remembered per universe on this device.
+  const locationTypes = traits.filter((t) => t.isPlace)
+  const groupFields = locationTypes.flatMap((t) => t.fields.filter((f) => f.kind === 'select' || f.kind === 'multiselect').map((f) => ({ f, t })))
+  const [groupBy, setGroupByState] = useState(() => localStorage.getItem(`providence.mapGroup.${universe.id}`) ?? 'template')
+  const groupField = groupFields.find((g) => g.f.id === groupBy)
+  const mode = groupField ? groupBy : 'template'
+  const setGroupBy = (v: string) => (setGroupByState(v), localStorage.setItem(`providence.mapGroup.${universe.id}`, v))
+  const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem(`providence.mapHidden2.${universe.id}`) ?? '[]')))
   const setHidden = (next: Set<string>) => {
     setHiddenTypes(next)
-    localStorage.setItem(`providence.mapHidden.${universe.id}`, JSON.stringify([...next]))
+    localStorage.setItem(`providence.mapHidden2.${universe.id}`, JSON.stringify([...next]))
   }
-  const isHidden = (e: { templateId: string | null }) => !!e.templateId && hiddenTypes.has(e.templateId)
-  const locationTypes = traits.filter((t) => t.isPlace)
+  const { data: fieldValues } = useQuery((s) => (groupField ? s.listFieldValues(groupField.f.id) : Promise.resolve([])), [groupField?.f.id])
+  const valueMap = useMemo(() => new Map((fieldValues ?? []).map((v) => [v.entryId, v.value])), [fieldValues])
+  /** Filter keys an entry falls under: its template, or its value(s) for the chosen field. */
+  const keysOf = (e: { id: string; templateId: string | null }): string[] => {
+    if (mode === 'template') return e.templateId ? [`t:${e.templateId}`] : []
+    const v = valueMap.get(e.id)
+    const vals = Array.isArray(v) ? v.map(String) : v == null || v === '' ? [] : [String(v)]
+    return vals.length ? vals.map((x) => `f:${mode}:${x}`) : [`f:${mode}:`]
+  }
+  const isHidden = (e: { id: string; templateId: string | null }) => {
+    const k = keysOf(e)
+    return k.length > 0 && k.every((x) => hiddenTypes.has(x))
+  }
+  const filterRows: { key: string; label: string; icon?: string; color?: string }[] =
+    mode === 'template'
+      ? locationTypes.map((t) => ({ key: `t:${t.id}`, label: t.name, icon: t.icon, color: t.color }))
+      : [...(groupField!.f.choices ?? []).map((c) => ({ key: `f:${mode}:${c}`, label: c })), { key: `f:${mode}:`, label: `No ${groupField!.f.name.toLowerCase()}` }]
   // Entries whose Location field says they're here, but that aren't pinned on this map yet.
   const locatedHere = useMemo(() => {
     if (owner === 'world') return []
@@ -191,7 +213,7 @@ export default function WorldMap() {
         e.name.toLowerCase().includes(f),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries, allEntries, traits, q, data?.pins, owner, locatedHere, hiddenTypes])
+  }, [entries, allEntries, traits, q, data?.pins, owner, locatedHere, hiddenTypes, mode, valueMap])
 
   const goInside = (entryId: string) => nav(`/u/${universe.id}/map/${entryId}`, { state: { trail: [...trail, owner] } })
   const crumbName = (o: string) => (o === 'world' ? 'World' : (entryById.get(o)?.name ?? '?'))
@@ -301,38 +323,56 @@ export default function WorldMap() {
               )
             })}
 
-          {/* Filter: show or hide each kind of location */}
+          {/* Filter: show or hide each kind of location (by template or by a field like Kind) */}
           {locationTypes.length > 0 && (
             <div className="card absolute top-3 left-3 z-10 w-56 p-3 text-sm" onPointerDown={(ev) => ev.stopPropagation()}>
-              <div className="label">Locations</div>
-              <div className="space-y-0.5">
-                {locationTypes.map((t) => {
-                  const n = (data?.pins ?? []).filter((p) => entryById.get(p.entryId)?.templateId === t.id).length
+              <div className="mb-2 flex items-center gap-2">
+                <span className="label !mb-0">Sort by</span>
+                <select className="input flex-1 !py-1 text-xs" value={mode} onChange={(e) => setGroupBy(e.target.value)}>
+                  <option value="template">Template</option>
+                  {groupFields.map(({ f, t }) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                      {locationTypes.length > 1 ? ` (${t.name})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="max-h-72 space-y-0.5 overflow-y-auto">
+                {filterRows.map((r) => {
+                  const n = (data?.pins ?? []).filter((p) => {
+                    const e = entryById.get(p.entryId)
+                    return e && keysOf(e).includes(r.key)
+                  }).length
+                  // Field values: only list the ones on this map (or hidden), so long dropdowns stay short.
+                  if (mode !== 'template' && !n && !hiddenTypes.has(r.key)) return null
                   return (
-                    <label key={t.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-hover">
+                    <label key={r.key} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-hover">
                       <input
                         type="checkbox"
-                        checked={!hiddenTypes.has(t.id)}
+                        checked={!hiddenTypes.has(r.key)}
                         onChange={() => {
                           const next = new Set(hiddenTypes)
-                          if (next.has(t.id)) next.delete(t.id)
-                          else next.add(t.id)
+                          if (next.has(r.key)) next.delete(r.key)
+                          else next.add(r.key)
                           setHidden(next)
                         }}
                         className="accent-[var(--accent)]"
                       />
-                      <span style={t.color ? { color: t.color } : undefined} className="text-muted">
-                        <Icon name={t.icon} className="size-3.5" />
-                      </span>
-                      <span className="flex-1 truncate">{t.name}</span>
+                      {r.icon && (
+                        <span style={r.color ? { color: r.color } : undefined} className="text-muted">
+                          <Icon name={r.icon} className="size-3.5" />
+                        </span>
+                      )}
+                      <span className={`flex-1 truncate ${n ? '' : 'text-faint'}`}>{r.label}</span>
                       <span className="text-xs text-faint">{n}</span>
                     </label>
                   )
                 })}
               </div>
               <div className="mt-1.5 flex gap-2 px-1.5 text-xs">
-                <button className="text-accent-ink hover:underline" onClick={() => setHidden(new Set())}>All</button>
-                <button className="text-accent-ink hover:underline" onClick={() => setHidden(new Set(locationTypes.map((t) => t.id)))}>None</button>
+                <button className="text-accent-ink hover:underline" onClick={() => setHidden(new Set([...hiddenTypes].filter((k) => !filterRows.some((r) => r.key === k))))}>All</button>
+                <button className="text-accent-ink hover:underline" onClick={() => setHidden(new Set([...hiddenTypes, ...filterRows.map((r) => r.key)]))}>None</button>
               </div>
             </div>
           )}
