@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const out = join(root, 'mcp/dist/server.mjs')
-const sources = ['mcp/server.ts', 'src/data/sqlStore.ts', 'src/data/types.ts', 'src/data/starterTemplates.ts', 'src/mcp/markdown.ts', 'src/calendar.ts'].map((p) => join(root, p))
+const sources = ['mcp/server.ts', 'src/mcp/tools.ts', 'src/mcp/markdown.ts', 'src/calendar.ts', 'src/data/types.ts', 'src/data/store.ts'].map((p) => join(root, p))
 const stale = !existsSync(out) || sources.some((s) => existsSync(s) && statSync(s).mtimeMs > statSync(out).mtimeMs)
 if (stale) {
   const { build } = await import('esbuild')

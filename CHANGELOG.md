@@ -7,7 +7,7 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 
 - Fixed: dragging the Web (and the maps and timeline) could stop working in the desktop app, because the window tried to drag labels or pictures out instead.
 - New universes start empty: no starter templates or folders. The Overview shows where to begin (set up templates, or write a first entry).
-- Works with AI assistants: Claude can read, review, revise and build universes (for example from a lore document) through Providence's MCP tools. Changes appear in the open app within seconds, sync to shared universes, and a "Before AI changes" snapshot is saved first so you can roll back from History.
+- Works with AI assistants: with Providence open, Claude can read, review, revise and build universes (for example from a lore document). Providence itself makes every change, so they appear instantly, sync to shared universes, and a "Before AI changes" snapshot is saved first so you can roll back from History.
 
 ## 0.1.9
 

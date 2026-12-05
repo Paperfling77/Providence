@@ -3,13 +3,17 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { initStore } from './data'
 import { startAutoSnapshots } from './history'
+import { startAssistantBridge } from './mcp/bridge'
 import './index.css'
 import './theme'
 
 const root = createRoot(document.getElementById('root')!)
 
 initStore()
-  .then(() => startAutoSnapshots())
+  .then((store) => {
+    startAssistantBridge(store).catch((e) => console.warn('AI-assistant bridge not started', e))
+    return startAutoSnapshots()
+  })
   .then(() =>
     root.render(
       <StrictMode>

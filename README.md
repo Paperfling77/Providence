@@ -40,9 +40,10 @@ generate universes, e.g. "read this lore document and build the universe from it
 
 - In Claude Code, opened in this folder, it's registered by `.mcp.json` (approve it when asked).
   For other clients, run `node scripts/mcp.mjs` from this folder as a stdio MCP server.
-- It edits the same database the app uses (`%APPDATA%\com.crownapps.providence\providence.db`, or
-  `PROVIDENCE_DB`), through the app's own data code. The open app notices within a couple of
-  seconds, refreshes, and uploads changes to shared universes.
+- **Providence must be open.** The MCP server never touches the database: it forwards each tool
+  call to the running app over a local bridge (127.0.0.1:47319, local requests only), and the app
+  carries it out with its own data code. The app stays the only program that writes the database,
+  and changes appear and sync like edits made in the app.
 - Before its first change to a universe in a session it saves a History snapshot named
   "Before AI changes", so anything can be rolled back from the History page.
 - Tools: list_universes, get_universe, list_entries, get_entry, export_universe_text,
@@ -50,7 +51,8 @@ generate universes, e.g. "read this lore document and build the universe from it
   update_entry, delete_entry, connect_entries, add_era, add_event, take_snapshot.
 - Descriptions are Markdown: `@[Entry Name]` links an entry, `[text](@Entry Name)` links with your
   own wording, `![caption](C:\path\picture.png)` adds a picture from a file.
-- Code: `mcp/server.ts` (tools), `src/mcp/markdown.ts` (Markdown ↔ descriptions). The launcher
+- Code: `src/mcp/tools.ts` (the tools, run inside the app), `src/mcp/bridge.ts` + `src-tauri/src/lib.rs`
+  (the bridge), `mcp/server.ts` (the forwarding MCP server), `src/mcp/markdown.ts` (Markdown ↔ descriptions). The launcher
   rebuilds it when the code changes; `npm run mcp:build` type-checks and builds it by hand.
 
 ## Tests
