@@ -165,3 +165,38 @@ do $$ begin
   begin alter publication supabase_realtime add table pv_rows; exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table pv_members; exception when duplicate_object then null; end;
 end $$;
+
+-- ---------- mixed app versions ----------
+-- An older copy of Providence uploads rows without the fields it doesn't know about. Merging keeps
+-- those fields instead of erasing them (keys the upload does include, even as null, still win).
+create or replace function pv_rows_keep_fields() returns trigger
+language plpgsql as $$
+begin
+  new.data = old.data || new.data;
+  return new;
+end $$;
+drop trigger if exists pv_rows_keep_fields on pv_rows;
+create trigger pv_rows_keep_fields before update on pv_rows for each row execute function pv_rows_keep_fields();
+
+-- The newest app version that has opened each shared universe. Older copies are asked to update
+-- (and only view) so they can't work against data they don't fully understand.
+alter table pv_universes add column if not exists app_version text not null default '0.0.0';
+
+create or replace function pv_version_num(v text) returns int[]
+language sql immutable as $$
+  select coalesce(array_agg(coalesce(nullif(regexp_replace(p, '\D', '', 'g'), ''), '0')::int order by i), '{0}')
+  from unnest(string_to_array(v, '.')) with ordinality as t(p, i)
+$$;
+
+-- Records this copy's version for a universe (if newer) and returns the newest version seen.
+create or replace function pv_note_version(u uuid, v text) returns text
+language plpgsql security definer set search_path = public as $$
+declare cur text;
+begin
+  if not pv_is_member(u) then return null; end if;
+  update pv_universes set app_version = v
+    where id = u and pv_version_num(v) > pv_version_num(app_version);
+  select app_version into cur from pv_universes where id = u;
+  return cur;
+end $$;
+grant execute on function pv_version_num(text), pv_note_version(uuid, text) to authenticated;

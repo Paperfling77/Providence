@@ -14,7 +14,7 @@ export interface UpdateInfo {
 }
 
 /** "v1.2.10" > "1.2.9" */
-function newer(a: string, b: string) {
+export function isNewer(a: string, b: string) {
   const pa = a.replace(/^v/, '').split('.').map(Number)
   const pb = b.replace(/^v/, '').split('.').map(Number)
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -62,7 +62,7 @@ async function checkGitHub(): Promise<UpdateInfo | null> {
   const res = await fetch(`https://api.github.com/repos/${RELEASES_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } })
   if (!res.ok) return null
   const r = (await res.json()) as { tag_name: string; html_url: string; body?: string }
-  return newer(r.tag_name, APP_VERSION) ? { version: r.tag_name.replace(/^v/, ''), url: r.html_url, notes: r.body ?? '' } : null
+  return isNewer(r.tag_name, APP_VERSION) ? { version: r.tag_name.replace(/^v/, ''), url: r.html_url, notes: r.body ?? '' } : null
 }
 
 /** Opens a web page in the user's browser (desktop) or a new tab (browser). */

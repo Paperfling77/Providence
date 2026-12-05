@@ -5,6 +5,8 @@ import { normalize, type Calendar } from '../calendar'
 import { childrenOf, iconOf, subtreeIds } from '../categories'
 import { Avatar, useProfile } from '../cloud/auth'
 import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useViewers } from '../cloud/presence'
+import { supabase } from '../cloud/client'
+import { APP_VERSION, isNewer } from '../updates'
 import { pullUniverse, sharedUniverses, subscribeUniverse } from '../cloud/sync'
 import CategoryForm from '../components/CategoryForm'
 import CommandPalette from '../components/CommandPalette'
@@ -51,6 +53,20 @@ export default function UniverseLayout() {
     sharedUniverses().then((m) => setRole(m.get(uid) ?? null))
   }, [uid, data])
   const [syncError, setSyncError] = useState<string | null>(null)
+  // Someone opened this shared universe with a newer Providence: this copy only views until updated.
+  const [newerVersion, setNewerVersion] = useState<string | null>(null)
+  useEffect(() => {
+    setNewerVersion(null)
+    if (!role || !me) return
+    let live = true
+    supabase.rpc('pv_note_version', { u: uid, v: APP_VERSION }).then(({ data: v, error }) => {
+      // (If the server hasn't been set up for this yet, carry on as before.)
+      if (live && !error && typeof v === 'string' && isNewer(v, APP_VERSION)) setNewerVersion(v)
+    })
+    return () => {
+      live = false
+    }
+  }, [uid, role, me?.id])
   useEffect(() => {
     if (!role || !me) return
     setSyncError(null)
@@ -105,14 +121,14 @@ export default function UniverseLayout() {
       entryKind: (e) => (e.templateId ? (data.traits.find((x) => x.id === e.templateId)?.name ?? 'Entry') : 'Entry'),
       newEntry,
       openPalette: () => setPaletteOpen(true),
-      canEdit: role !== 'viewer',
-      editing: role !== 'viewer' && !viewMode,
+      canEdit: role !== 'viewer' && !newerVersion,
+      editing: role !== 'viewer' && !newerVersion && !viewMode,
       setEditing: (on: boolean) => {
         localStorage.setItem(`providence.mode.${uid}`, on ? 'edit' : 'view')
         setViewMode(!on)
       },
     }
-  }, [data, newEntry, role, viewMode, uid])
+  }, [data, newEntry, role, viewMode, uid, newerVersion])
 
   if (data && !data.universe) {
     return (
@@ -234,6 +250,11 @@ export default function UniverseLayout() {
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-y-auto">
           {role === 'viewer' && (
             <div className="sticky top-0 z-40 bg-sunken px-4 py-1.5 text-center text-xs text-muted">You have view-only access to this shared universe.</div>
+          )}
+          {newerVersion && (
+            <div className="sticky top-0 z-40 flex items-center justify-center gap-2 bg-accent-soft px-4 py-1.5 text-center text-xs text-accent-ink">
+              Someone is using Providence {newerVersion} in this universe. Update (on the Universes page) to keep editing; until then you can view it.
+            </div>
           )}
           {syncError && <div className="sticky top-0 z-40 bg-danger-soft px-4 py-1.5 text-center text-xs text-danger">Couldn't sync: {syncError}</div>}
           <Outlet />

@@ -14,6 +14,7 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 - Eras fade out on the Timeline when zoomed too far out to read.
 - GIFs keep animating. Large images now sync to other people reliably.
 - The Share dialog lists everyone who has access.
+- Safer shared universes across versions: an older copy can no longer erase details it doesn't understand, and if someone uses a newer Providence in a universe, older copies switch to viewing with a prompt to update.
 - This "What's new" panel.
 
 ## 0.1.3
