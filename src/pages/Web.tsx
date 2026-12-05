@@ -7,6 +7,7 @@ import { formatDate, naturalPrecision } from '../calendar'
 import { Icon } from '../components/ui'
 import { db, useQuery, type EntrySummary, type Link } from '../data'
 import { useUniverse } from '../universeContext'
+import { optimalLayout } from '../webLayout'
 
 type Kind = 'manual' | 'mention' | 'field'
 const KINDS: { kind: Kind; label: string }[] = [
@@ -131,8 +132,6 @@ export default function Web() {
   // Where each entry sits is saved (and synced to everyone in a shared universe). Placed entries stay
   // put; only new ones are laid out, next to what they link to. "Tidy" lays everything out afresh.
   const { data: saved } = useQuery((s) => s.listWebPositions(universe.id), [universe.id])
-  const [tidyRun, setTidyRun] = useState(0)
-  const tidyRef = useRef(false)
   const shownOnce = useRef(false)
 
   // Positions others moved (or that loaded from disk) replace ours, except the node being dragged.
@@ -153,10 +152,7 @@ export default function Web() {
 
   useEffect(() => {
     if (!saved) return
-    const tidy = tidyRef.current
-    tidyRef.current = false
-    if (tidy) positions.current.clear()
-    else for (const p of saved) if (!positions.current.has(p.entryId)) positions.current.set(p.entryId, { x: p.x, y: p.y })
+    for (const p of saved) if (!positions.current.has(p.entryId)) positions.current.set(p.entryId, { x: p.x, y: p.y })
 
     const nodes = graph.nodes
     const edges = graph.edges.map((e) => ({ ...e }))
@@ -215,10 +211,10 @@ export default function Web() {
     }
     simRef.current = sim
     setTick((t) => t + 1)
-    db().saveWebPositions(universe.id, (tidy || everything ? nodes : fresh).map((n) => ({ entryId: n.id, x: n.x!, y: n.y! })), tidy)
+    db().saveWebPositions(universe.id, (everything ? nodes : fresh).map((n) => ({ entryId: n.id, x: n.x!, y: n.y! })))
     if ((first || everything) && !userMoved.current) requestAnimationFrame(() => requestAnimationFrame(() => fitRef.current()))
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph, !!saved, tidyRun])
+  }, [graph, !!saved])
 
   // Centre the view on first load.
   const sized = useRef(false)
@@ -229,6 +225,28 @@ export default function Web() {
     const r = el.getBoundingClientRect()
     setView({ x: r.width / 2, y: r.height / 2, k: 1 })
   }, [])
+
+  // ---- regenerate: a fresh, well-arranged layout of every entry (see webLayout.ts) ----
+  const [arranging, setArranging] = useState(false)
+  const regenerate = async () => {
+    setArranging(true)
+    try {
+      const pos = await optimalLayout(
+        entries.map((e) => ({ id: e.id, r: radius.get(e.id) ?? 16, group: e.templateId ?? 'none' })),
+        (links ?? []).map((l) => ({ a: l.fromId, b: l.toId, w: l.source === 'mention' ? 1 : 3 })),
+      )
+      positions.current = new Map(pos)
+      for (const n of nodesRef.current) {
+        const p = pos.get(n.id)
+        if (p) (n.x = n.fx = p.x), (n.y = n.fy = p.y)
+      }
+      setTick((t) => t + 1)
+      await db().saveWebPositions(universe.id, [...pos].map(([entryId, p]) => ({ entryId, ...p })), true)
+      requestAnimationFrame(() => fitRef.current())
+    } finally {
+      setArranging(false)
+    }
+  }
 
   const fit = () => {
     const el = svgRef.current
@@ -520,10 +538,11 @@ export default function Web() {
       <div className="absolute right-4 bottom-4 flex gap-1">
         <button
           className="edit-only btn-secondary !px-2.5"
-          onClick={() => ((tidyRef.current = true), setTidyRun((n) => n + 1))}
-          title="Tidy: lay out the whole web afresh (for everyone)"
+          onClick={regenerate}
+          disabled={arranging}
+          title="Regenerate: find a clear arrangement for the whole web (groups related entries, avoids crossing lines). Changes it for everyone."
         >
-          <Sparkles className="size-4" />
+          <Sparkles className={`size-4 ${arranging ? 'animate-spin' : ''}`} /> {arranging ? 'Arranging…' : 'Regenerate'}
         </button>
         <button className="btn-secondary !px-2.5" onClick={fit} title="Fit everything in view">
           <Maximize className="size-4" />
