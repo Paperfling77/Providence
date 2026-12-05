@@ -7,7 +7,7 @@ import { Avatar, useProfile } from '../cloud/auth'
 import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useRoom, useViewers } from '../cloud/presence'
 import { supabase } from '../cloud/client'
 import { APP_VERSION, isNewer, OFFICIAL_BUILD } from '../updates'
-import { pullUniverse, sharedUniverses, subscribeUniverse, useSkippedUploads, useUploadProblem } from '../cloud/sync'
+import { pullUniverse, sharedUniverses, subscribeUniverse, useConnection, useSkippedUploads, useUploadProblem } from '../cloud/sync'
 import CategoryForm from '../components/CategoryForm'
 import CommandPalette from '../components/CommandPalette'
 import TemplateChooser from '../components/TemplateChooser'
@@ -246,6 +246,7 @@ export default function UniverseLayout() {
             </div>
           </nav>
 
+          {role && me && <ConnectionStatus universeId={uid} />}
           <div className="flex items-center justify-between border-t border-line p-3">
             <span className="text-xs text-faint">Theme</span>
             <ThemeToggle />
@@ -431,6 +432,31 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
           {!hasContent && depth === 0 && <div className="px-2 py-1 pl-5 text-xs text-faint">None yet</div>}
         </div>
       )}
+    </div>
+  )
+}
+
+/** Whether this shared universe is connected, and how many of your changes are still waiting to go up. */
+function ConnectionStatus({ universeId }: { universeId: string }) {
+  const c = useConnection(universeId, true)
+  if (!c) return null
+  const { state, waiting, problem } = c
+  const dot = state === 'live' ? (waiting ? 'bg-amber-400' : 'bg-emerald-500') : state === 'connecting' ? 'bg-amber-400 animate-pulse' : 'bg-faint'
+  const label = state === 'offline' ? 'Offline' : state === 'connecting' ? 'Connecting…' : waiting ? 'Sending…' : 'Live'
+  const detail = waiting ? `${waiting} change${waiting === 1 ? '' : 's'} waiting` : 'All changes sent'
+  const title =
+    state === 'offline'
+      ? "No internet connection. Keep working: your changes are saved here and sent when you're back online."
+      : state === 'connecting'
+        ? "Joining the shared universe. Your changes are saved here and sent once it's connected."
+        : waiting
+          ? problem ?? 'Your latest changes are on their way to the server.'
+          : "Connected: your changes have reached the server, and others' changes arrive live."
+  return (
+    <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted" title={title}>
+      <span className={`size-2 shrink-0 rounded-full ${dot}`} />
+      <span className="font-medium text-ink">{label}</span>
+      <span className="ml-auto truncate text-faint">{detail}</span>
     </div>
   )
 }

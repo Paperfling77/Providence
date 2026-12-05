@@ -1,7 +1,8 @@
 # Builds the Windows installer and publishes a GitHub release when a version tag is pushed.
 #
-# To release:  1) bump "version" in package.json (e.g. 0.2.0) and commit
+# To release:  1) add notes under "## 0.2.0" in CHANGELOG.md, bump "version" in package.json, commit
 #              2) git tag v0.2.0 && git push origin main --tags
+# The build stops early if the tag and version differ, the notes are missing, or `npm test` fails.
 # The app's "Check for updates" looks at the latest release here.
 name: Release
 
@@ -31,6 +32,11 @@ jobs:
           workspaces: src-tauri
 
       - run: npm ci
+
+      # Stop before building if the release isn't ready: version/tag mismatch, no "What's new"
+      # notes, or the sync engine tests failing.
+      - run: npm run release-check
+      - run: npm test
 
       - uses: tauri-apps/tauri-action@v0
         env:

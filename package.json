@@ -11,7 +11,8 @@
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
     "tauri": "tauri",
-    "test": "vitest run"
+    "test": "vitest run",
+    "release-check": "node scripts/release-check.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

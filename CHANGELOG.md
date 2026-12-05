@@ -3,6 +3,10 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.9
+
+- Shared universes show their connection at the bottom of the sidebar: Live, Sending, Connecting or Offline, with how many of your changes are still waiting to go up.
+
 ## 0.1.8
 
 - Editing an entry that someone else deleted while you were offline now restores it complete, instead of leaving a broken fragment online.

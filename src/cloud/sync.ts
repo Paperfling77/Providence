@@ -28,6 +28,8 @@ let flushing = false
 let flushAgain = false
 let timer: number | undefined
 const channels = new Map<string, RealtimeChannel>()
+/** Live-update connection per shared universe, as last reported by Supabase. */
+const liveStatus = new Map<string, 'connecting' | 'live' | 'down'>()
 const columnCache = new Map<string, Set<string>>()
 /** Remote rows that couldn't be applied yet (e.g. a link that arrived before its entry). */
 let retry: RemoteRow[] = []
@@ -514,12 +516,61 @@ export function subscribeUniverse(universeId: string) {
       if (r.universe_id !== universeId) return
       deleteRow(r.tbl, r.key, universeId).then(refresh, (e) => console.warn('[sync] remote delete failed', e))
     })
-    .subscribe()
+    .subscribe((status) => {
+      liveStatus.set(universeId, status === 'SUBSCRIBED' ? 'live' : status === 'CLOSED' ? 'connecting' : 'down')
+      problemListeners.forEach((fn) => fn())
+    })
+  liveStatus.set(universeId, 'connecting')
   channels.set(universeId, ch)
   return () => {
     ch.unsubscribe()
     channels.delete(universeId)
+    liveStatus.delete(universeId)
   }
+}
+
+export interface Connection {
+  /** offline = no network; connecting = joining or rejoining; live = receiving others' changes. */
+  state: 'offline' | 'connecting' | 'live'
+  /** Changes on this device for this universe not yet on the server (incl. ones it refused). */
+  waiting: number
+  /** Why uploads aren't going through, if they aren't. */
+  problem: string | null
+}
+
+/** The universe's connection and upload state, kept up to date (for the sidebar indicator). */
+export function useConnection(universeId: string, enabled: boolean): Connection | null {
+  const [c, setC] = useState<Connection | null>(null)
+  useEffect(() => {
+    if (!enabled) return setC(null)
+    let live = true
+    const check = async () => {
+      const [{ n }] = await sql().select<{ n: number }>(
+        'SELECT (SELECT count(DISTINCT tbl || key) FROM _changes WHERE universe_id = ?) + (SELECT count(*) FROM _unsent WHERE universe_id = ?) AS n',
+        [universeId, universeId],
+      )
+      const s = liveStatus.get(universeId)
+      if (live)
+        setC({
+          state: !navigator.onLine ? 'offline' : s === 'live' ? 'live' : 'connecting',
+          waiting: Number(n),
+          problem: uploadProblem,
+        })
+    }
+    check()
+    const t = window.setInterval(check, 2000)
+    problemListeners.add(check)
+    window.addEventListener('online', check)
+    window.addEventListener('offline', check)
+    return () => {
+      live = false
+      window.clearInterval(t)
+      problemListeners.delete(check)
+      window.removeEventListener('online', check)
+      window.removeEventListener('offline', check)
+    }
+  }, [universeId, enabled])
+  return c
 }
 
 // ---------------- diagnostics ----------------
