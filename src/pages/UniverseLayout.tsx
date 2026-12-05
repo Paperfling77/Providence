@@ -7,7 +7,7 @@ import { Avatar, useProfile } from '../cloud/auth'
 import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useRoom, useViewers } from '../cloud/presence'
 import { supabase } from '../cloud/client'
 import { APP_VERSION, isNewer } from '../updates'
-import { pullUniverse, sharedUniverses, subscribeUniverse, useUploadProblem } from '../cloud/sync'
+import { pullUniverse, sharedUniverses, subscribeUniverse, useSkippedUploads, useUploadProblem } from '../cloud/sync'
 import CategoryForm from '../components/CategoryForm'
 import CommandPalette from '../components/CommandPalette'
 import TemplateChooser from '../components/TemplateChooser'
@@ -54,6 +54,7 @@ export default function UniverseLayout() {
   }, [uid, data])
   const [syncError, setSyncError] = useState<string | null>(null)
   const uploadProblem = useUploadProblem()
+  const [skippedUploads, clearSkipped] = useSkippedUploads()
   // Someone opened this shared universe with a newer Providence: this copy only views until updated.
   const [newerVersion, setNewerVersion] = useState<string | null>(null)
   useEffect(() => {
@@ -261,6 +262,16 @@ export default function UniverseLayout() {
           {uploadProblem && role && role !== 'viewer' && (
             <div className="sticky top-0 z-40 bg-danger-soft px-4 py-1.5 text-center text-xs text-danger" title={uploadProblem}>
               {uploadProblem.length > 220 ? uploadProblem.slice(0, 220) + '…' : uploadProblem}
+            </div>
+          )}
+          {skippedUploads.length > 0 && role && role !== 'viewer' && (
+            <div className="sticky top-0 z-40 flex items-center gap-3 bg-amber-400/15 px-4 py-1.5 text-xs text-amber-600 dark:text-amber-300">
+              <span className="min-w-0 flex-1 truncate" title={skippedUploads.join(String.fromCharCode(10))}>
+                {skippedUploads.length === 1 ? 'One change' : `${skippedUploads.length} changes`} couldn't be uploaded and {skippedUploads.length === 1 ? 'was' : 'were'} skipped, so
+                everything else could sync. They're still on this device. {skippedUploads[0]}
+                {skippedUploads.length > 1 ? ` (+${skippedUploads.length - 1} more: hover to see)` : ''}
+              </span>
+              <button className="shrink-0 underline" onClick={clearSkipped}>Dismiss</button>
             </div>
           )}
           {syncError && <div className="sticky top-0 z-40 bg-danger-soft px-4 py-1.5 text-center text-xs text-danger">Couldn't sync: {syncError}</div>}

@@ -42,6 +42,22 @@ function setUploadProblem(msg: string | null) {
   uploadProblem = msg
   problemListeners.forEach((fn) => fn())
 }
+let skippedList: string[] = []
+function addSkipped(items: string[]) {
+  skippedList = [...skippedList, ...items].slice(-50)
+  problemListeners.forEach((fn) => fn())
+}
+/** Changes that couldn't be uploaded and were skipped (so others could go through). */
+export function useSkippedUploads(): [string[], () => void] {
+  const [list, setList] = useState(skippedList)
+  useEffect(() => {
+    const fn = () => setList(skippedList)
+    problemListeners.add(fn)
+    return () => void problemListeners.delete(fn)
+  }, [])
+  return [list, () => ((skippedList = []), problemListeners.forEach((fn) => fn()))]
+}
+
 /** Why changes on this device aren't reaching the server, or null when uploads are working. */
 export function useUploadProblem() {
   const [p, setP] = useState(uploadProblem)
@@ -149,7 +165,33 @@ async function readRow(tbl: string, key: string, universeId: string): Promise<Ro
   return rows[0] ?? null
 }
 
-/** Uploads logged local changes. Failed uploads stay in the log and are retried. */
+type Change = { seq: number; tbl: string; key: string; universe_id: string }
+type Err = { code?: string; message?: string }
+
+/** Connection trouble and expired sign-ins fix themselves: retry. Anything else is a problem with the row. */
+function isTransient(e: Err) {
+  const code = e?.code ?? ''
+  if (!code || code === 'PGRST301' || code === 'PGRST303') return true
+  return /fetch|network|timeout|socket|ECONN|503|502|504/i.test(String(e?.message ?? ''))
+}
+/** The server refused because this copy of Providence is older than one used in the universe. */
+const isOutdated = (e: Err) => e?.code === 'P0001'
+
+async function rowLabel(tbl: string, key: string, universeId: string) {
+  try {
+    const row = await readRow(tbl, key, universeId)
+    if (row && typeof row.name === 'string' && row.name) return `${row.name}`
+    if (tbl === 'web_positions') return 'a Web position'
+  } catch {
+    /* fall through */
+  }
+  return `a ${tbl.replace(/_/g, ' ').replace(/s$/, '')}`
+}
+
+/**
+ * Uploads logged local changes. Connection problems are retried; a row the server (or this
+ * device) can't handle is skipped with a warning so it can't hold up everything else.
+ */
 export async function flush() {
   if (!userId) return
   if (flushing) {
@@ -157,56 +199,90 @@ export async function flush() {
     return
   }
   flushing = true
+  const skipped: string[] = []
+  const skip = async (c: Change, e: unknown) => {
+    console.warn('[sync] skipped a change that could not be uploaded', c, e)
+    skipped.push(`${await rowLabel(c.tbl, c.key, c.universe_id)}: ${(e as Err)?.message ?? String(e)}`)
+  }
   try {
     // Viewers can't change the online copy; their local edits stay on their device.
     await sql().execute("DELETE FROM _changes WHERE universe_id IN (SELECT universe_id FROM _shared WHERE role = 'viewer')")
-    const changes = await sql().select<{ seq: number; tbl: string; key: string; universe_id: string }>('SELECT * FROM _changes ORDER BY seq LIMIT 500')
-    if (!changes.length) return
+    const changes = await sql().select<Change>('SELECT * FROM _changes ORDER BY seq LIMIT 500')
+    if (!changes.length) return setUploadProblem(null)
     // Latest change per row wins; the row's current local state is what gets uploaded.
-    const latest = new Map<string, (typeof changes)[number]>()
+    const latest = new Map<string, Change>()
     for (const c of changes) latest.set(`${c.universe_id}|${c.tbl}|${c.key}`, c)
-    const upserts: Row[] = []
-    const sent: { c: (typeof changes)[number]; hashes: Record<string, string> }[] = []
-    const deletes: { universe_id: string; tbl: string; key: string }[] = []
+    const ups: { c: Change; row: Row; hashes: Record<string, string> }[] = []
+    const deletes: Change[] = []
     const level = await syncLevel()
     const partial = level >= 1
     for (const c of latest.values()) {
-      const row = await readRow(c.tbl, c.key, c.universe_id)
-      if (!row) {
-        deletes.push({ universe_id: c.universe_id, tbl: c.tbl, key: c.key })
+      try {
+        const row = await readRow(c.tbl, c.key, c.universe_id)
+        if (!row) {
+          deletes.push(c)
+          continue
+        }
+        const now = hashRow(row)
+        const before = partial ? await getSynced(c.universe_id, c.tbl, c.key) : null
+        // Only the columns that differ from the last synced state (plus the key columns).
+        let data = row
+        if (before) {
+          const pk = byTable.get(c.tbl)!.pk
+          data = Object.fromEntries(Object.entries(row).filter(([col]) => pk.includes(col) || col === 'universe_id' || before[col] !== now[col]))
+          if (Object.keys(data).every((col) => pk.includes(col) || col === 'universe_id')) continue // nothing really changed
+        }
+        ups.push({
+          c,
+          hashes: now,
+          row: { universe_id: c.universe_id, tbl: c.tbl, key: c.key, data, updated_by: userId, updated_at: new Date().toISOString(), ...(level >= 2 ? { client_version: APP_VERSION } : {}) },
+        })
+        if (c.tbl === 'universes') await supabase.from('pv_universes').update({ name: row.name }).eq('id', c.universe_id)
+      } catch (e) {
+        await skip(c, e) // e.g. a row this device can't read
+      }
+    }
+
+    // Upload in batches; if a batch is refused, send its rows one by one to find the bad ones.
+    const byRow = new Map(ups.map((u) => [u.row, u]))
+    for (const batch of sizedBatches(ups.map((u) => u.row))) {
+      const { error } = await supabase.from('pv_rows').upsert(batch)
+      if (!error) {
+        for (const r of batch) await setSynced(byRow.get(r)!.c.universe_id, byRow.get(r)!.c.tbl, byRow.get(r)!.c.key, byRow.get(r)!.hashes)
         continue
       }
-      const now = hashRow(row)
-      const before = partial ? await getSynced(c.universe_id, c.tbl, c.key) : null
-      // Only the columns that differ from the last synced state (plus the key columns).
-      let data = row
-      if (before) {
-        const pk = byTable.get(c.tbl)!.pk
-        data = Object.fromEntries(Object.entries(row).filter(([col]) => pk.includes(col) || col === 'universe_id' || before[col] !== now[col]))
-        if (Object.keys(data).every((col) => pk.includes(col) || col === 'universe_id')) continue // nothing really changed
+      if (isTransient(error) || isOutdated(error)) throw error
+      for (const r of batch) {
+        const u = byRow.get(r)!
+        const { error: one } = await supabase.from('pv_rows').upsert(r)
+        if (!one) await setSynced(u.c.universe_id, u.c.tbl, u.c.key, u.hashes)
+        else if (isTransient(one) || isOutdated(one)) throw one
+        else await skip(u.c, one)
       }
-      upserts.push({ universe_id: c.universe_id, tbl: c.tbl, key: c.key, data, updated_by: userId, updated_at: new Date().toISOString(), ...(level >= 2 ? { client_version: APP_VERSION } : {}) })
-      sent.push({ c, hashes: now })
-      if (c.tbl === 'universes') await supabase.from('pv_universes').update({ name: row.name }).eq('id', c.universe_id)
     }
-    for (const batch of sizedBatches(upserts)) {
-      const { error } = await supabase.from('pv_rows').upsert(batch)
-      if (error) throw error
-    }
-    for (const s of sent) await setSynced(s.c.universe_id, s.c.tbl, s.c.key, s.hashes)
     for (const d of deletes) {
-      const { error } = await supabase.from('pv_rows').delete().match(d)
-      if (error) throw error
-      await setSynced(d.universe_id, d.tbl, d.key, null)
+      const { error } = await supabase.from('pv_rows').delete().match({ universe_id: d.universe_id, tbl: d.tbl, key: d.key })
+      if (error && (isTransient(error) || isOutdated(error))) throw error
+      if (error) await skip(d, error)
+      else await setSynced(d.universe_id, d.tbl, d.key, null)
     }
+
+    // Everything in this round was either uploaded or skipped: clear it from the log.
     const maxSeq = changes[changes.length - 1].seq
     await sql().execute('DELETE FROM _changes WHERE seq <= ?', [maxSeq])
     if (changes.length === 500) flushAgain = true
+    if (skipped.length) addSkipped(skipped)
     setUploadProblem(null)
   } catch (e) {
     console.warn('[sync] upload failed, will retry', e)
+    if (skipped.length) addSkipped(skipped)
     const pending = await sql().select<{ n: number }>('SELECT count(*) AS n FROM _changes').catch(() => [{ n: 0 }])
-    setUploadProblem(`${pending[0]?.n ?? 'Some'} changes on this device haven't reached the server yet (retrying): ${(e as { message?: string })?.message ?? String(e)}`)
+    const n = pending[0]?.n ?? 'Some'
+    setUploadProblem(
+      isOutdated(e as Err)
+        ? `${n} changes are waiting: someone uses a newer Providence in this universe. Update (on the Universes page) and they'll be sent.`
+        : `${n} changes haven't reached the server yet; retrying (${(e as Err)?.message ?? String(e)}).`,
+    )
     clearTimeout(timer)
     timer = window.setTimeout(flush, 5000)
   } finally {

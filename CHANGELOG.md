@@ -6,7 +6,7 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 ## 0.1.7
 
 - Fixed: in shared universes, your changes could stop reaching everyone else after you opened the Web (an error with saved Web positions blocked all uploads). Changes made since then are kept on your device and upload automatically after updating.
-- If changes can't be uploaded, the universe now says so at the top instead of failing silently.
+- Uploads no longer get stuck: if one change can't be uploaded, it's skipped with a warning at the top of the universe and everything else carries on. Connection problems are retried, and if your copy is out of date you're told to update.
 
 ## 0.1.6
 
