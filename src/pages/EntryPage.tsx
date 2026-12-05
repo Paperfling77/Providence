@@ -26,7 +26,7 @@ export default function EntryPage() {
 }
 
 function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void }) {
-  const { universe, entries, entryIcon, entryKind } = useUniverse()
+  const { universe, entries, entryIcon, entryKind, editing } = useUniverse()
   const room = useRoom()
   const me = useProfile()
 
@@ -99,7 +99,9 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
     <div className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface/90 px-6 py-2 text-sm text-muted backdrop-blur">
       <BackButton />
       <span className="mx-1 h-5 w-px bg-line" />
-      <CategorySelect entry={entry} save={save} />
+      <fieldset disabled={!editing} className="contents">
+        <CategorySelect entry={entry} save={save} />
+      </fieldset>
       <span className="ml-2">
         <PeerAvatars entryId={entry.id} />
       </span>
@@ -110,7 +112,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
       <button className="btn-ghost" title="This entry's history: see and restore earlier versions" onClick={() => setShowHistory(true)}>
         <HistoryIcon className="size-4" />
       </button>
-      <button className="btn-ghost hover:text-danger" title="Delete entry" onClick={() => setDeleting(true)}>
+      <button className="edit-only btn-ghost hover:text-danger" title="Delete entry" onClick={() => setDeleting(true)}>
         <Trash2 className="size-4" />
       </button>
     </div>
@@ -119,13 +121,13 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
 
         <div className="flex items-start gap-5">
           <div className="group relative shrink-0">
-            <button onClick={() => fileRef.current?.click()} title={entry.image ? 'Change image' : 'Add image'} className="block">
+            <button onClick={() => editing && fileRef.current?.click()} title={editing ? (entry.image ? 'Change image' : 'Add image') : undefined} className={`block ${editing ? '' : 'cursor-default'}`}>
               <EntryAvatar entry={entry} icon={entryIcon(entry)} size="size-24" iconSize="size-9" rounded="rounded-2xl" />
-              <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/45 text-white opacity-0 transition group-hover:opacity-100">
+              <span className="edit-only absolute inset-0 flex items-center justify-center rounded-2xl bg-black/45 text-white opacity-0 transition group-hover:opacity-100">
                 <ImagePlus className="size-5" />
               </span>
             </button>
-            {entry.image && (
+            {entry.image && editing && (
               <>
                 <button
                   onClick={() => save({ image: null })}
@@ -146,7 +148,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
             {cropSrc && <ImageCropper src={cropSrc} onSave={(image) => save({ image })} onClose={() => setCropSrc(null)} />}
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0])} />
           </div>
-          <div className="min-w-0 flex-1 pt-1">
+          <fieldset disabled={!editing} className="min-w-0 flex-1 pt-1">
             <InlineInput
               id="entry-name"
               value={entry.name}
@@ -162,7 +164,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
               multiline
             />
             <TagEditor tags={entry.tags} onChange={(tags) => save({ tags })} />
-          </div>
+          </fieldset>
         </div>
 
         <div className="card mt-6 p-5">
@@ -171,6 +173,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
           ) : (
           <RichEditor
             key={collab ? 'live' : 'local'}
+            editable={editing}
             collab={collab && me ? { provider: collab.provider, seed: collab.seed, user: { name: me.name, color: me.color } } : undefined}
             content={entry.body}
             candidates={() => entries.filter((e) => e.id !== entry.id).map((e) => ({ entry: e, icon: entryIcon(e), kind: entryKind(e) }))}
@@ -192,7 +195,9 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
       </div>
 
       <aside className="space-y-5">
-        <TraitPanel entry={entry} save={save} />
+        <fieldset disabled={!editing} className="min-w-0">
+          <TraitPanel entry={entry} save={save} />
+        </fieldset>
         <Connections entry={entry} />
       </aside>
 

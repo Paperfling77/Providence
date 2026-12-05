@@ -27,6 +27,11 @@ export interface UniverseCtx {
    */
   newEntry: (folderId: string | null, name?: string, templateId?: string | null) => void
   openPalette: () => void
+  /** Editing (true) or just reading (false). Always false for people with view-only access. */
+  editing: boolean
+  /** Whether this person may edit at all (not a viewer of a shared universe). */
+  canEdit: boolean
+  setEditing: (on: boolean) => void
 }
 
 export const UniverseContext = createContext<UniverseCtx | null>(null)

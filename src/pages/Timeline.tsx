@@ -39,7 +39,7 @@ interface View {
  * Scroll to zoom around the cursor, drag to move, double-click empty space to add an event.
  */
 export default function Timeline() {
-  const { universe, entryById, entryIcon, traitById } = useUniverse()
+  const { universe, entryById, entryIcon, traitById, editing } = useUniverse()
   const nav = useNavigate()
   const { data: raw } = useQuery(
     async (s) => {
@@ -242,10 +242,10 @@ export default function Timeline() {
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-line bg-surface px-5 py-3">
         <h1 className="mr-2 text-lg font-semibold">Timeline</h1>
-        <button className="btn-primary !py-1.5" onClick={() => setDialog({ kind: 'event', at: centre })}>
+        <button className="edit-only btn-primary !py-1.5" onClick={() => setDialog({ kind: 'event', at: centre })}>
           <Plus className="size-4" /> Event
         </button>
-        <button className="btn-secondary !py-1.5" onClick={() => setDialog({ kind: 'era' })}>
+        <button className="edit-only btn-secondary !py-1.5" onClick={() => setDialog({ kind: 'era' })}>
           <Layers className="size-4" /> Era
         </button>
         {data.autoCount > 0 && (
@@ -256,7 +256,7 @@ export default function Timeline() {
         )}
         <span className="ml-2 text-xs text-faint">Scroll to zoom · drag to move · double-click to add</span>
         <div className="ml-auto flex gap-2">
-          <button className="btn-secondary !py-1.5" onClick={() => setDialog({ kind: 'calendar' })}>
+          <button className="edit-only btn-secondary !py-1.5" onClick={() => setDialog({ kind: 'calendar' })}>
             <CalendarCog className="size-4" /> Calendar
           </button>
           <button className="btn-secondary !px-2.5 !py-1.5" onClick={fit} title="Fit everything">
@@ -272,7 +272,7 @@ export default function Timeline() {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest('[data-item]')) return
+          if (!editing || (e.target as HTMLElement).closest('[data-item]')) return
           const r = boxRef.current!.getBoundingClientRect()
           setDialog({ kind: 'event', at: snap(view.start + (e.clientX - r.left) / view.ppm) })
         }}
@@ -380,6 +380,7 @@ export default function Timeline() {
         </div>
       </div>
 
+      <fieldset disabled={!editing} className="contents">
       {dialog?.kind === 'event' && <EventDialog cal={cal} initial={dialog.initial} at={dialog.at} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'era' && (
         <EraDialog
@@ -391,6 +392,7 @@ export default function Timeline() {
         />
       )}
       {dialog?.kind === 'calendar' && <CalendarDialog cal={cal} onClose={() => setDialog(null)} />}
+      </fieldset>
     </div>
   )
 }

@@ -52,13 +52,13 @@ export default function Overview() {
         >
           <Download className="size-3.5" /> Back up
         </button>
-        <button className="btn-secondary" onClick={startImport} title="Bring in a .providence.json file">
+        <button className="edit-only btn-secondary" onClick={startImport} title="Bring in a .providence.json file">
           <Upload className="size-3.5" /> Import
         </button>
         <Link to={`/u/${universe.id}/history`} className="btn-secondary" title="Snapshots of this universe over time">
           <HistoryIcon className="size-3.5" /> History
         </Link>
-        <button className="btn-secondary" onClick={() => setEditing(true)}>
+        <button className="edit-only btn-secondary" onClick={() => setEditing(true)}>
           <Pencil className="size-3.5" /> Edit
         </button>
         </div>
@@ -86,7 +86,7 @@ export default function Overview() {
                   <div className="text-sm text-muted">{t.name}</div>
                 </div>
               </Link>
-              <button className="btn-ghost" title={`New ${t.name}`} onClick={() => newEntry(null, undefined, t.id)}>
+              <button className="edit-only btn-ghost" title={`New ${t.name}`} onClick={() => newEntry(null, undefined, t.id)}>
                 <Plus className="size-4" />
               </button>
             </div>

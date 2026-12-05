@@ -44,10 +44,10 @@ export default function Connections({ entry }: { entry: Entry }) {
       </Link>
       {editable && (
         <div className="flex opacity-0 group-hover:opacity-100">
-          <button className="btn-ghost !p-1" title="Edit label" onClick={() => setEditing(l)}>
+          <button className="edit-only btn-ghost !p-1" title="Edit label" onClick={() => setEditing(l)}>
             <Pencil className="size-3.5" />
           </button>
-          <button className="btn-ghost !p-1 hover:text-danger" title="Remove connection" onClick={() => db().deleteLink(l.link.id)}>
+          <button className="edit-only btn-ghost !p-1 hover:text-danger" title="Remove connection" onClick={() => db().deleteLink(l.link.id)}>
             <Trash2 className="size-3.5" />
           </button>
         </div>
@@ -62,7 +62,7 @@ export default function Connections({ entry }: { entry: Entry }) {
           <h3 className="flex items-center gap-1.5 text-sm font-semibold">
             <Link2 className="size-4 text-accent" /> Connections
           </h3>
-          <button className="btn-ghost !p-1" title="Add connection" onClick={() => setAdding(true)}>
+          <button className="edit-only btn-ghost !p-1" title="Add connection" onClick={() => setAdding(true)}>
             <Plus className="size-4" />
           </button>
         </div>
@@ -82,7 +82,7 @@ export default function Connections({ entry }: { entry: Entry }) {
           ),
         )}
         {!manual.length && (
-          <button onClick={() => setAdding(true)} className="w-full px-2 py-2 text-left text-sm text-faint hover:text-ink">
+          <button onClick={() => setAdding(true)} className="edit-only w-full px-2 py-2 text-left text-sm text-faint hover:text-ink">
             Connect this to another entry…
           </button>
         )}

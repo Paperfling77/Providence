@@ -30,7 +30,7 @@ export function Modal({
       <div className={`card w-full ${width} p-5`} onMouseDown={(e) => e.stopPropagation()} role="dialog">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>
-          <button className="btn-ghost -mr-2" onClick={onClose} aria-label="Close">
+          <button className="btn-ghost -mr-2" onClick={onClose} aria-label="Close" data-keep disabled={false}>
             <X className="size-4" />
           </button>
         </div>

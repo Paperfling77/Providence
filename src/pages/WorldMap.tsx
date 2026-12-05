@@ -16,7 +16,7 @@ const BLANK_H = 1600
  */
 export default function WorldMap() {
   const { owner = 'world' } = useParams()
-  const { universe, entries, entryById, entryIcon, entryKind, traitById, traits } = useUniverse()
+  const { universe, entries, entryById, entryIcon, entryKind, traitById, traits, editing } = useUniverse()
   const nav = useNavigate()
   const location = useLocation()
   const trail = ((location.state as { trail?: string[] } | null)?.trail ?? (owner === 'world' ? [] : ['world'])) as string[]
@@ -95,7 +95,7 @@ export default function WorldMap() {
   const drag = useRef<{ mode: 'pan' | 'pin'; pin?: MapPin; sx: number; sy: number; vx: number; vy: number; moved: boolean } | null>(null)
   const onBgDown = (e: React.PointerEvent) => {
     if (!view) return
-    if (placing) {
+    if (placing && editing) {
       const p = inBounds(toMap(e.clientX, e.clientY))
       db().addPin(universe.id, owner, placing, p.x, p.y)
       setPlacing(null)
@@ -114,14 +114,15 @@ export default function WorldMap() {
     if (!d || !view) return
     if (Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) > 3) d.moved = true
     if (d.mode === 'pan') setView({ ...view, x: d.vx + e.clientX - d.sx, y: d.vy + e.clientY - d.sy })
-    else if (d.moved && d.pin) setDragPos({ id: d.pin.id, ...inBounds(toMap(e.clientX, e.clientY)) })
+    else if (d.moved && d.pin && editing) setDragPos({ id: d.pin.id, ...inBounds(toMap(e.clientX, e.clientY)) })
   }
   const onUp = async () => {
     const d = drag.current
     drag.current = null
     if (!d) return
     if (d.mode === 'pin' && d.pin) {
-      if (d.moved && dragPos) await db().movePin(d.pin.id, dragPos.x, dragPos.y)
+      if (d.moved && !editing) setDragPos(null)
+      else if (d.moved && dragPos) await db().movePin(d.pin.id, dragPos.x, dragPos.y)
       else setSelected((s) => (s === d.pin!.id ? null : d.pin!.id))
       setDragPos(null)
     } else if (!d.moved) setSelected(null)
@@ -194,11 +195,11 @@ export default function WorldMap() {
             )}
           </nav>
           <div className="ml-auto flex gap-2">
-            <button className="btn-secondary !py-1.5" onClick={() => fileRef.current?.click()}>
+            <button className="edit-only btn-secondary !py-1.5" onClick={() => fileRef.current?.click()}>
               <ImagePlus className="size-4" /> {data?.map?.image ? 'Replace image' : 'Upload map image'}
             </button>
             {data?.map?.image && (
-              <button className="btn-secondary !px-2.5 !py-1.5" title="Remove image (keep pins on a blank map)" onClick={() => setRemovingImage(true)}>
+              <button className="edit-only btn-secondary !px-2.5 !py-1.5" title="Remove image (keep pins on a blank map)" onClick={() => setRemovingImage(true)}>
                 <Trash2 className="size-4" />
               </button>
             )}
@@ -219,7 +220,7 @@ export default function WorldMap() {
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             const id = e.dataTransfer.getData('text/entry-id')
-            if (!id || !view) return
+            if (!id || !view || !editing) return
             const p = inBounds(toMap(e.clientX, e.clientY))
             db().addPin(universe.id, owner, id, p.x, p.y)
           }}
@@ -316,8 +317,8 @@ export default function WorldMap() {
               entry={e}
               icon={entryIcon(e)}
               active={placing === e.id}
-              onClick={() => setPlacing(placing === e.id ? null : e.id)}
-              draggable
+              onClick={() => editing && setPlacing(placing === e.id ? null : e.id)}
+              draggable={editing}
             />
           ))}
           {!candidates.length && <p className="px-2 py-2 text-xs text-faint">Nothing left to place.</p>}
@@ -412,7 +413,7 @@ function PinCard({
           <button className="btn-secondary !px-2 !py-1.5 text-xs" onClick={onOpen} title="Open entry">
             <ExternalLink className="size-3.5" />
           </button>
-          <button className="btn-secondary !px-2 !py-1.5 text-xs hover:!text-danger" onClick={onRemove} title="Remove pin (the entry is kept)">
+          <button className="edit-only btn-secondary !px-2 !py-1.5 text-xs hover:!text-danger" onClick={onRemove} title="Remove pin (the entry is kept)">
             <MapPinIcon className="size-3.5" />
             <X className="-ml-1 size-3" />
           </button>

@@ -33,7 +33,7 @@ function hueFor(i: number) {
 
 /** Graph of every entry and how they connect, with filters by section and link kind. */
 export default function Web() {
-  const { universe, entries, categories, fieldById, entryIcon, traits } = useUniverse()
+  const { universe, entries, categories, fieldById, entryIcon, traits, editing } = useUniverse()
   const nav = useNavigate()
   const { data: links } = useQuery((s) => s.listAllLinks(universe.id), [universe.id])
 
@@ -305,7 +305,7 @@ export default function Web() {
     if (d.mode === 'pan') setView((v) => ({ ...v, x: d.vx + e.clientX - d.sx, y: d.vy + e.clientY - d.sy }))
     else {
       const n = nodesRef.current.find((n) => n.id === d.id)
-      if (n) {
+      if (n && editing) {
         const p = toWorld(e.clientX, e.clientY)
         n.x = n.fx = p.x
         n.y = n.fy = p.y
@@ -320,7 +320,7 @@ export default function Web() {
     if (!d) return
     if (d.mode === 'node') {
       const n = nodesRef.current.find((n) => n.id === d.id)
-      if (n && d.moved) db().saveWebPositions(universe.id, [{ entryId: n.id, x: n.x!, y: n.y! }])
+      if (n && d.moved && editing) db().saveWebPositions(universe.id, [{ entryId: n.id, x: n.x!, y: n.y! }])
       if (!d.moved && d.id) setSelected((s) => (s === d.id ? null : d.id!))
     } else if (!d.moved) setSelected(null)
   }
@@ -519,7 +519,7 @@ export default function Web() {
       {/* View controls */}
       <div className="absolute right-4 bottom-4 flex gap-1">
         <button
-          className="btn-secondary !px-2.5"
+          className="edit-only btn-secondary !px-2.5"
           onClick={() => ((tidyRef.current = true), setTidyRun((n) => n + 1))}
           title="Tidy: lay out the whole web afresh (for everyone)"
         >

@@ -109,6 +109,7 @@ export default function RichEditor({
   candidates,
   onOpenMention,
   collab,
+  editable = true,
 }: {
   content: RichDoc | null
   onChange: (doc: RichDoc) => void
@@ -116,6 +117,8 @@ export default function RichEditor({
   onOpenMention: (id: string) => void
   /** Live co-editing: a connected Yjs provider and how to show this user's cursor to others. */
   collab?: { provider: RoomYProvider; user: { name: string; color: string }; seed: boolean }
+  /** False = read-only (view mode); @mentions still open their entries. */
+  editable?: boolean
 }) {
   const candRef = useRef(candidates)
   candRef.current = candidates
@@ -128,6 +131,7 @@ export default function RichEditor({
   linkerRef.current = openLinker
 
   const editor = useEditor({
+    editable,
     extensions: [
       // With live co-editing, undo/redo comes from the shared document instead.
       StarterKit.configure({ link: { openOnClick: false }, ...(collab ? { undoRedo: false } : {}) }),
@@ -195,6 +199,10 @@ export default function RichEditor({
   // A brand-new shared document starts from the entry's saved description (done once, by whoever opens it first).
   const seeded = useRef(false)
   useEffect(() => {
+    if (editor && editor.isEditable !== editable) editor.setEditable(editable)
+  }, [editor, editable])
+
+  useEffect(() => {
     if (!editor || !collab?.seed || seeded.current) return
     seeded.current = true
     if (editor.isEmpty && content) editor.commands.setContent(content as JSONContent)
@@ -210,7 +218,7 @@ export default function RichEditor({
         if (id) onOpenMention(id)
       }}
     >
-      <Toolbar editor={editor} onLink={openLinker} />
+      {editable && <Toolbar editor={editor} onLink={openLinker} />}
       <EditorContent editor={editor} />
       {linking && (
         <EntryLinkPicker

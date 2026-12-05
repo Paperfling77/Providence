@@ -48,7 +48,7 @@ export default function History() {
           </p>
         </div>
         <div className="ml-auto flex shrink-0 gap-2">
-          <button className="btn-secondary" disabled={!!busy} onClick={takeNow}>
+          <button className="edit-only btn-secondary" disabled={!!busy} onClick={takeNow}>
             <Camera className="size-4" /> Snapshot now
           </button>
           <button className="btn-primary" disabled={!!busy} onClick={() => backUpUniverse(universe)}>
@@ -91,7 +91,7 @@ export default function History() {
                   </div>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <button className="btn-primary" disabled={!!busy} onClick={() => setConfirm('rollback')}>
+                  <button className="edit-only btn-primary" disabled={!!busy} onClick={() => setConfirm('rollback')}>
                     <RotateCcw className="size-4" /> Roll back to this
                   </button>
                   <button
@@ -115,7 +115,7 @@ export default function History() {
                   >
                     <Download className="size-4" /> Download
                   </button>
-                  <button className="btn-ghost ml-auto hover:text-danger" title="Delete snapshot" onClick={() => setConfirm('delete')}>
+                  <button className="edit-only btn-ghost ml-auto hover:text-danger" title="Delete snapshot" onClick={() => setConfirm('delete')}>
                     <Trash2 className="size-4" />
                   </button>
                 </div>

@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, FolderPlus, Inbox, LayoutDashboard, LayoutTemplate, GanttChart, History as HistoryIcon, Map as MapIcon, Pencil, Plus, Search, Waypoints } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FolderPlus, Eye, Inbox, LayoutDashboard, LayoutTemplate, GanttChart, History as HistoryIcon, Map as MapIcon, Pencil, Plus, Search, Waypoints } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router'
 import { normalize, type Calendar } from '../calendar'
@@ -36,6 +36,9 @@ export default function UniverseLayout() {
     [uid],
   )
   const [paletteOpen, setPaletteOpen] = useState(false)
+  // Edit / view mode, remembered per universe on this device.
+  const [viewMode, setViewMode] = useState(() => localStorage.getItem(`providence.mode.${uid}`) === 'view')
+  useEffect(() => setViewMode(localStorage.getItem(`providence.mode.${uid}`) === 'view'), [uid])
   const [dragKind, setDragKind] = useState<'entry' | 'folder' | null>(null)
   const [overUnfiled, setOverUnfiled] = useState(false)
   const [form, setForm] = useState<FormState>(null)
@@ -102,8 +105,14 @@ export default function UniverseLayout() {
       entryKind: (e) => (e.templateId ? (data.traits.find((x) => x.id === e.templateId)?.name ?? 'Entry') : 'Entry'),
       newEntry,
       openPalette: () => setPaletteOpen(true),
+      canEdit: role !== 'viewer',
+      editing: role !== 'viewer' && !viewMode,
+      setEditing: (on: boolean) => {
+        localStorage.setItem(`providence.mode.${uid}`, on ? 'edit' : 'view')
+        setViewMode(!on)
+      },
     }
-  }, [data, newEntry])
+  }, [data, newEntry, role, viewMode, uid])
 
   if (data && !data.universe) {
     return (
@@ -118,7 +127,7 @@ export default function UniverseLayout() {
   return (
     <UniverseContext.Provider value={ctx}>
       <RoomProvider universeId={uid} enabled={!!role && !!me}>
-      <div className="flex h-full">
+      <div className="flex h-full" data-mode={ctx.editing ? 'edit' : 'view'}>
         <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-surface">
           <div className="border-b border-line p-3">
             <Link to="/" className="btn-ghost mb-2 -ml-1 text-xs">
@@ -129,6 +138,7 @@ export default function UniverseLayout() {
               <div className="min-w-0 flex-1 truncate font-semibold">{ctx.universe.name}</div>
               <PeerAvatars max={3} />
             </div>
+            <ModeSwitch />
             <button
               onClick={() => setPaletteOpen(true)}
               className="mt-3 flex w-full items-center gap-2 rounded-lg border border-line bg-sunken px-2.5 py-1.5 text-sm text-faint hover:border-line-strong"
@@ -200,7 +210,7 @@ export default function UniverseLayout() {
               </div>
             )}
 
-            <button className="btn-ghost mt-3 w-full justify-start text-xs" onClick={() => setForm({ parentId: null })}>
+            <button className="edit-only btn-ghost mt-3 w-full justify-start text-xs" onClick={() => setForm({ parentId: null })}>
               <Plus className="size-3.5" /> New folder
             </button>
             <div className="mt-2 border-t border-line pt-2">
@@ -223,7 +233,7 @@ export default function UniverseLayout() {
 
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-y-auto">
           {role === 'viewer' && (
-            <div className="sticky top-0 z-40 bg-sunken px-4 py-1.5 text-center text-xs text-muted">You can view this shared universe. Changes you make won't be saved online.</div>
+            <div className="sticky top-0 z-40 bg-sunken px-4 py-1.5 text-center text-xs text-muted">You have view-only access to this shared universe.</div>
           )}
           {syncError && <div className="sticky top-0 z-40 bg-danger-soft px-4 py-1.5 text-center text-xs text-danger">Couldn't sync: {syncError}</div>}
           <Outlet />
@@ -282,7 +292,7 @@ async function dropFolder(categories: Category[], id: string, target: Category |
 
 /** One category in the sidebar: its subcategories, then the entries filed directly in it. */
 function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: number; onEdit: (c: Category) => void; onAddChild: (parentId: string) => void }) {
-  const { universe, categories, entries, newEntry, entryIcon } = useUniverse()
+  const { universe, categories, entries, newEntry, entryIcon, editing } = useUniverse()
   const [open, setOpen] = useState(depth === 0)
   const [over, setOver] = useState<DropAt | null>(null)
   const openTimer = useRef<number | undefined>(undefined)
@@ -296,7 +306,7 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
     <div>
       <div
         className={`group relative flex items-center gap-0.5 rounded-md pr-1 ${over === 'into' ? 'bg-accent-soft ring-1 ring-accent' : ''}`}
-        draggable
+        draggable={editing}
         onDragStart={(e) => {
           dragging = { kind: 'folder', id: cat.id }
           e.dataTransfer.effectAllowed = 'move'
@@ -342,7 +352,7 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
           <span className="truncate">{cat.name}</span>
           <span className="ml-auto text-xs text-faint group-hover:hidden">{total}</span>
         </NavLink>
-        <div className="hidden shrink-0 group-hover:flex">
+        <div className="edit-only hidden shrink-0 group-hover:flex">
           <button className="btn-ghost !p-1" title="Edit folder" onClick={() => onEdit(cat)}>
             <Pencil className="size-3" />
           </button>
@@ -364,7 +374,7 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
               key={e.id}
               to={`/u/${universe.id}/e/${e.id}`}
               className={(a) => navCls(a) + ' !py-1 pl-5'}
-              draggable
+              draggable={editing}
               onDragStart={(ev) => {
                 dragging = { kind: 'entry', id: e.id, from: cat.id }
                 ev.dataTransfer.effectAllowed = 'copyMove'
@@ -380,6 +390,27 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
           {!hasContent && depth === 0 && <div className="px-2 py-1 pl-5 text-xs text-faint">None yet</div>}
         </div>
       )}
+    </div>
+  )
+}
+
+/** Switches between editing and just reading (view-only members only get Viewing). */
+function ModeSwitch() {
+  const { editing, canEdit, setEditing } = useUniverse()
+  const opt = (on: boolean, label: string, icon: React.ReactNode) => (
+    <button
+      className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1 text-xs font-medium transition ${editing === on ? 'bg-surface text-ink shadow-sm' : 'text-faint hover:text-ink'}`}
+      onClick={() => setEditing(on)}
+      disabled={on && !canEdit}
+      title={on && !canEdit ? 'You have view-only access' : undefined}
+    >
+      {icon} {label}
+    </button>
+  )
+  return (
+    <div className="mt-3 flex gap-1 rounded-lg bg-sunken p-0.5">
+      {opt(true, 'Editing', <Pencil className="size-3" />)}
+      {opt(false, 'Viewing', <Eye className="size-3" />)}
     </div>
   )
 }

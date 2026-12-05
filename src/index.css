@@ -154,6 +154,14 @@ body {
     color: white;
     user-select: none;
   }
+  /* View mode: controls marked edit-only disappear. */
+  [data-mode='view'] .edit-only,
+  [data-mode='view'] fieldset:disabled button:not([data-keep]) {
+    display: none !important;
+  }
+  [data-mode='view'] fieldset:disabled ::placeholder {
+    color: transparent;
+  }
   .mention {
     @apply cursor-pointer rounded bg-accent-soft px-1 py-0.5 font-medium text-accent-ink hover:underline;
   }

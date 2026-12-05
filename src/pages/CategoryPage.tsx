@@ -55,7 +55,7 @@ export default function CategoryPage() {
         <h1 className="text-2xl font-semibold tracking-tight">{none ? 'Unfiled' : cat!.name}</h1>
         <span className="text-sm text-faint">{inHere.length}</span>
         {cat && (
-          <button className="btn-ghost" title="Edit folder" onClick={() => setForm('edit')}>
+          <button className="edit-only btn-ghost" title="Edit folder" onClick={() => setForm('edit')}>
             <Pencil className="size-3.5" />
           </button>
         )}
@@ -65,11 +65,11 @@ export default function CategoryPage() {
             <input className="input w-52 !pl-8" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
           {cat && (
-            <button className="btn-secondary" onClick={() => setForm('child')}>
+            <button className="edit-only btn-secondary" onClick={() => setForm('child')}>
               <FolderPlus className="size-4" /> Subfolder
             </button>
           )}
-          <button className="btn-primary" onClick={() => newEntry(cat?.id ?? null)}>
+          <button className="edit-only btn-primary" onClick={() => newEntry(cat?.id ?? null)}>
             <Plus className="size-4" /> New entry
           </button>
         </div>
@@ -103,7 +103,7 @@ export default function CategoryPage() {
 
       {inHere.length === 0 ? (
         <Empty icon={<Icon name={iconOf(categories, cid)} className="size-8" />} title="Nothing here yet">
-          <button className="btn-primary mt-4" onClick={() => newEntry(cat?.id ?? null)}>
+          <button className="edit-only btn-primary mt-4" onClick={() => newEntry(cat?.id ?? null)}>
             <Plus className="size-4" /> New entry
           </button>
         </Empty>

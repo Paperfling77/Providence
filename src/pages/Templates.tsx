@@ -42,7 +42,7 @@ export default function Templates() {
 // ---------------- Traits ----------------
 
 function TraitsEditor() {
-  const { universe, traits } = useUniverse()
+  const { universe, traits, editing } = useUniverse()
   const [params] = useSearchParams()
   const [selId, setSelId] = useState<string | null>(params.get('card'))
   const sel = traits.find((t) => t.id === selId) ?? traits[0]
@@ -64,13 +64,17 @@ function TraitsEditor() {
           </button>
         ))}
         <button
-          className="btn-ghost mt-2 w-full justify-start"
+          className="edit-only btn-ghost mt-2 w-full justify-start"
           onClick={async () => setSelId((await db().createTrait(universe.id, 'New template')).id)}
         >
           <Plus className="size-4" /> New template
         </button>
       </div>
-      {sel ? <TraitDetail key={sel.id} trait={sel} /> : <p className="text-sm text-faint">No templates yet.</p>}
+      {sel ? (
+        <fieldset disabled={!editing} className="min-w-0">
+          <TraitDetail key={sel.id} trait={sel} />
+        </fieldset>
+      ) : <p className="text-sm text-faint">No templates yet.</p>}
     </div>
   )
 }

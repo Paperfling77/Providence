@@ -5,6 +5,7 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 
 ## 0.1.4
 
+- Editing / Viewing switch under the universe name. Viewing makes everything read-only and hides the editing buttons, so you can read without changing things by accident. People with view-only access are always in Viewing.
 - Drag and drop in the sidebar: drag entries into other folders (hold Ctrl to keep them in both), drag folders into, above or below other folders, or onto empty space to make them top-level. Drag an entry onto Unfiled to take it out of its folder.
 - Fields save as you type and update live for everyone in a shared universe.
 - The Web keeps its layout, shared with everyone: new entries and connections only place the new node. Drag nodes to move them for everyone; the sparkles button tidies the whole web.

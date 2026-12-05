@@ -15,6 +15,7 @@ export default function Gallery({ entry, save }: { entry: Entry; save: (p: Entry
   const images = entry.gallery
 
   const add = async (files: FileList | File[]) => {
+    if (!document.querySelector("[data-mode='edit']")) return // view mode
     const list = [...files].filter((f) => f.type.startsWith('image/'))
     if (!list.length) return
     setAdding(list.length)
@@ -46,7 +47,7 @@ export default function Gallery({ entry, save }: { entry: Entry; save: (p: Entry
         <Images className="size-4 text-accent" />
         <h3 className="text-sm font-semibold">Gallery</h3>
         {images.length > 0 && <span className="text-xs text-faint">{images.length}</span>}
-        <button className="btn-ghost ml-auto !py-1 text-xs" onClick={() => fileRef.current?.click()}>
+        <button className="edit-only btn-ghost ml-auto !py-1 text-xs" onClick={() => fileRef.current?.click()}>
           <ImagePlus className="size-3.5" /> Add images
         </button>
         <input
@@ -77,7 +78,7 @@ export default function Gallery({ entry, save }: { entry: Entry; save: (p: Entry
       ) : (
         <button
           onClick={() => fileRef.current?.click()}
-          className="w-full rounded-lg border border-dashed border-line-strong px-3 py-6 text-center text-sm text-faint hover:text-ink"
+          className="edit-only w-full rounded-lg border border-dashed border-line-strong px-3 py-6 text-center text-sm text-faint hover:text-ink"
         >
           Drop images here, or click to add reference art, maps, sketches…
         </button>
@@ -143,15 +144,16 @@ function Lightbox({
         <input
           className="mx-4 flex-1 rounded-md bg-white/10 px-3 py-1.5 text-sm text-white outline-none placeholder:text-white/40 focus:bg-white/15"
           placeholder="Add a caption"
+          readOnly={!document.querySelector("[data-mode='edit']")}
           value={caption}
           onChange={(e) => setCaption(e.target.value)}
           onBlur={() => caption !== g.caption && onCaption(g.id, caption.trim())}
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
         />
-        <button className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-white/10" onClick={() => onMakeMain(g.src)} title="Use as the entry's main image">
+        <button className="edit-only flex items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-white/10" onClick={() => onMakeMain(g.src)} title="Use as the entry's main image">
           <Star className={`size-4 ${isMain(g.src) ? 'fill-yellow-300 text-yellow-300' : ''}`} /> {isMain(g.src) ? 'Main image' : 'Make main image'}
         </button>
-        <button className="rounded-md p-1.5 hover:bg-white/10 hover:text-red-300" onClick={() => onRemove(g.id)} title="Remove from gallery">
+        <button className="edit-only rounded-md p-1.5 hover:bg-white/10 hover:text-red-300" onClick={() => onRemove(g.id)} title="Remove from gallery">
           <Trash2 className="size-4" />
         </button>
         <button className="rounded-md p-1.5 hover:bg-white/10" onClick={onClose} aria-label="Close">
