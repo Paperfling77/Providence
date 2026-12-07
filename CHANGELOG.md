@@ -3,6 +3,10 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.11
+
+- Much faster syncing in shared universes: changes go straight to everyone who has the universe open as soon as they're saved, instead of waiting for the database feed and a download. Uploads also start sooner and skip a check they no longer need.
+
 ## 0.1.10
 
 - Fixed: dragging the Web (and the maps and timeline) could stop working in the desktop app, because the window tried to drag labels or pictures out instead.

@@ -78,9 +78,28 @@ vi.mock('./client', () => ({
   supabase: {
     from: (t: string) => query(t),
     rpc: async (name: string) => (name === 'pv_sync_level' ? { data: 2, error: null } : { data: null, error: null }),
-    channel: () => ({ on() { return this }, subscribe() { return this }, unsubscribe() {} }),
+    channel: () => {
+      // A stand-in live channel: tests trigger its handlers directly.
+      const ch = {
+        on(type: string, filter: { event: string }, fn: (p: unknown) => void) {
+          live.handlers.push({ type, event: filter.event, fn })
+          return ch
+        },
+        subscribe(cb?: (s: string) => void) {
+          cb?.('SUBSCRIBED')
+          return ch
+        },
+        unsubscribe() {},
+        send: async (m: unknown) => (live.sent.push(m), 'ok'),
+      }
+      return ch
+    },
   },
 }))
+
+const live = { handlers: [] as { type: string; event: string; fn: (p: unknown) => void }[], sent: [] as unknown[] }
+const fire = (type: string, event: string, p: unknown) => live.handlers.filter((h) => h.type === type && (h.event === event || h.event === '*')).forEach((h) => h.fn(p))
+const settle = () => new Promise((r) => setTimeout(r, 50))
 
 // ---------------- local database ----------------
 
@@ -124,6 +143,8 @@ const pending = async () => ((await runner.select<{ n: number }>('SELECT count(*
 const online = (uni: string, tbl: string, key: string) => server.rows.get(`${uni}|${tbl}|${key}`)?.data
 
 beforeEach(async () => {
+  live.handlers = []
+  live.sent = []
   server.rows.clear()
   server.upserts = []
   server.failUpsert = null
@@ -300,5 +321,47 @@ describe('backups', () => {
     const src = JSON.stringify(full?.body).match(/asset:([0-9a-f-]{36})/)![1]
     expect(src).not.toBe(asset)
     expect(await store.getAsset(src)).toBe('data:image/png;base64,AAAA')
+  })
+})
+
+describe('live updates', () => {
+  it('sends each uploaded change directly to people in the universe', async () => {
+    const uni = await sharedUniverse()
+    sync.subscribeUniverse(uni)
+    const a = await store.createEntry(uni, [], 'Ana')
+    await sync.flush()
+    await store.updateEntry(a.id, { summary: 'fresh' })
+    await sync.flush()
+    const msgs = live.sent as { event: string; payload: { key: string; data: Row } }[]
+    const mine = msgs.filter((m) => m.event === 'row' && m.payload.key === a.id).at(-1)
+    expect(mine?.payload.data.summary).toBe('fresh')
+    // Only the changed columns travel (plus keys), not the whole row.
+    expect(Object.keys(mine!.payload.data)).not.toContain('name')
+  })
+
+  it('applies a direct change without downloading, and ignores an older copy arriving later', async () => {
+    const uni = await sharedUniverse()
+    sync.subscribeUniverse(uni)
+    const a = await store.createEntry(uni, [], 'Ana')
+    await sync.flush()
+    const row = (await runner.select<Row>('SELECT * FROM entries WHERE id = ?', [a.id]))[0]
+    fire('broadcast', 'row', { payload: { tbl: 'entries', key: a.id, data: { ...row, summary: 'v2' }, at: '2026-01-01T00:00:02Z', by: 'friend' } })
+    await settle()
+    expect((await store.getEntry(a.id))?.summary).toBe('v2')
+    // The database feed's copy of an earlier edit arrives late: it must not undo v2.
+    fire('postgres_changes', 'INSERT', { eventType: 'UPDATE', new: { tbl: 'entries', key: a.id, data: { ...row, summary: 'v1' }, updated_by: 'friend', updated_at: '2026-01-01T00:00:01Z' } })
+    await settle()
+    expect((await store.getEntry(a.id))?.summary).toBe('v2')
+  })
+
+  it('applies the database feed row directly when it carries one', async () => {
+    const uni = await sharedUniverse()
+    sync.subscribeUniverse(uni)
+    const a = await store.createEntry(uni, [], 'Ana')
+    await sync.flush()
+    const row = (await runner.select<Row>('SELECT * FROM entries WHERE id = ?', [a.id]))[0]
+    fire('postgres_changes', 'INSERT', { eventType: 'UPDATE', new: { tbl: 'entries', key: a.id, data: { ...row, summary: 'from feed' }, updated_by: 'friend', updated_at: '2026-01-01T00:00:05Z' } })
+    await settle()
+    expect((await store.getEntry(a.id))?.summary).toBe('from feed')
   })
 })

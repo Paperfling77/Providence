@@ -29,6 +29,12 @@ let flushing = false
 let flushAgain = false
 let timer: number | undefined
 const channels = new Map<string, RealtimeChannel>()
+/** Rows known to exist online (universe|table|key), so partial uploads needn't check again. */
+const onlineKeys = new Set<string>()
+const okey = (u: string, t: string, k: string) => `${u}|${t}|${k}`
+/** Largest change sent directly to people in the universe (bigger ones arrive via the database feed). */
+const DIRECT_MAX = 200_000
+
 /** Live-update connection per shared universe, as last reported by Supabase. */
 const liveStatus = new Map<string, 'connecting' | 'live' | 'down'>()
 const columnCache = new Map<string, Set<string>>()
@@ -157,7 +163,7 @@ function sizedBatches(rows: Row[], maxBytes = 1_500_000, maxRows = 100): Row[][]
 function schedule() {
   if (!userId) return
   clearTimeout(timer)
-  timer = window.setTimeout(flush, 400)
+  timer = window.setTimeout(flush, 150)
 }
 
 async function readRow(tbl: string, key: string, universeId: string): Promise<Row | null> {
@@ -204,6 +210,19 @@ async function rowLabel(tbl: string, key: string, universeId: string) {
     /* fall through */
   }
   return `a ${tbl.replace(/_/g, ' ').replace(/s$/, '')}`
+}
+
+/**
+ * The fast path: once a change is safely on the server, also send it straight to everyone who has
+ * the universe open (instead of them waiting for the database's change feed and downloading the
+ * row). Big changes (pictures, audio) only go the normal way.
+ */
+function sendDirect(universeId: string, tbl: string, key: string, data: Row, at: string) {
+  const ch = channels.get(universeId)
+  if (!ch) return
+  const payload = { tbl, key, data, at, by: userId }
+  if (JSON.stringify(payload).length > DIRECT_MAX) return
+  ch.send({ type: 'broadcast', event: 'row', payload }).catch(() => {})
 }
 
 /**
@@ -270,7 +289,8 @@ export async function flush() {
     // A partial row only makes sense if the row still exists online. If someone deleted it while
     // this device was offline, send the whole row instead (your edit brings it back, complete),
     // rather than leaving a fragment online that nobody can use.
-    const partials = ups.filter((u) => u.partial)
+    // (What we remember is only trusted while the live connection is up: it reports deletions.)
+    const partials = ups.filter((u) => u.partial && !(liveStatus.get(u.c.universe_id) === 'live' && onlineKeys.has(okey(u.c.universe_id, u.c.tbl, u.c.key))))
     const byUni = new Map<string, typeof partials>()
     for (const u of partials) byUni.set(`${u.c.universe_id}	${u.c.tbl}`, [...(byUni.get(`${u.c.universe_id}	${u.c.tbl}`) ?? []), u])
     for (const [k, list] of byUni) {
@@ -281,7 +301,10 @@ export async function flush() {
         const error = withStatus(res)
         if (error) throw error
         const online = new Set(((res.data as { key: string }[]) ?? []).map((r) => r.key))
-        for (const u of part) if (!online.has(u.c.key)) u.row.data = u.full
+        for (const u of part) {
+          if (online.has(u.c.key)) onlineKeys.add(okey(uni, tbl, u.c.key))
+          else u.row.data = u.full
+        }
       }
     }
 
@@ -294,6 +317,8 @@ export async function flush() {
           const u = byRow.get(r)!
           await setSynced(u.c.universe_id, u.c.tbl, u.c.key, u.hashes)
           await sentOk(u.c)
+          onlineKeys.add(okey(u.c.universe_id, u.c.tbl, u.c.key))
+          sendDirect(u.c.universe_id, u.c.tbl, u.c.key, r.data as Row, r.updated_at as string)
         }
         continue
       }
@@ -304,6 +329,8 @@ export async function flush() {
         if (!one) {
           await setSynced(u.c.universe_id, u.c.tbl, u.c.key, u.hashes)
           await sentOk(u.c)
+          onlineKeys.add(okey(u.c.universe_id, u.c.tbl, u.c.key))
+          sendDirect(u.c.universe_id, u.c.tbl, u.c.key, r.data as Row, r.updated_at as string)
         } else if (isTransient(one) || isOutdated(one)) throw one
         else await skip(u.c, one)
       }
@@ -315,6 +342,7 @@ export async function flush() {
       else {
         await setSynced(d.universe_id, d.tbl, d.key, null)
         await sentOk(d)
+        onlineKeys.delete(okey(d.universe_id, d.tbl, d.key))
       }
     }
 
@@ -455,6 +483,7 @@ export async function pullUniverse(universeId: string, role: string) {
     if (!data || data.length < 200) break
   }
   await sql().execute('INSERT INTO _shared (universe_id, role) VALUES (?, ?) ON CONFLICT (universe_id) DO UPDATE SET role = excluded.role', [universeId, role])
+  for (const r of remote) onlineKeys.add(okey(universeId, r.tbl, r.key))
   retry = await applyMany(remote.filter((r) => !pending.has(`${r.tbl}|${r.key}`)).map((r) => ({ ...r, universeId })))
   if (retry.length) retry = await applyMany(retry)
 
@@ -476,6 +505,26 @@ export function subscribeUniverse(universeId: string) {
   channels.get(universeId)?.unsubscribe()
   const fetching = new Set<string>()
   let applyTimer: number | undefined
+  /** Newest version seen per row (by upload time), so an older copy arriving late is ignored. */
+  const seenAt = new Map<string, string>()
+  const isOlder = (tbl: string, key: string, at?: string) => {
+    if (!at) return false
+    const k = `${tbl}|${key}`
+    const prev = seenAt.get(k)
+    if (prev && at < prev) return true
+    seenAt.set(k, at)
+    return false
+  }
+  /** Applies changes in arrival order (one batch at a time); for each row only its latest version. */
+  let applying = Promise.resolve()
+  const applyNow = (rows: RemoteRow[]) => {
+    applying = applying.then(async () => {
+      const latest = new Map<string, RemoteRow>()
+      for (const r of [...retry, ...rows]) latest.set(`${r.tbl}|${r.key}`, r)
+      retry = await applyMany([...latest.values()])
+      refresh()
+    })
+  }
   const fetchAndApply = async () => {
     const wanted = [...fetching].map((k) => k.split('	') as [string, string])
     fetching.clear()
@@ -497,28 +546,39 @@ export function subscribeUniverse(universeId: string) {
         rows.push(...((data as { tbl: string; key: string; data: Row }[]) ?? []).map((r) => ({ ...r, universeId })))
       }
     }
-    retry = await applyMany([...retry, ...rows])
-    refresh()
+    applyNow(rows)
   }
   const ch = supabase
     .channel(`rows:${universeId}`)
+    // Fast path: changes sent directly by the person who made them (see sendDirect).
+    .on('broadcast', { event: 'row' }, ({ payload }) => {
+      const r = payload as { tbl: string; key: string; data: Row; at?: string; by: string | null }
+      if (!r?.tbl || !r.key || !r.data || r.by === userId || isOlder(r.tbl, r.key, r.at)) return
+      applyNow([{ universeId, tbl: r.tbl, key: r.key, data: r.data }])
+    })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'pv_rows', filter: `universe_id=eq.${universeId}` }, (p) => {
       if (p.eventType === 'DELETE') return // handled below (deletes can't be filtered)
-      const r = p.new as { tbl: string; key: string; data?: Row; updated_by: string | null }
+      const r = p.new as { tbl: string; key: string; data?: Row; updated_by: string | null; updated_at?: string }
       if (r.updated_by === userId) return // our own upload coming back
-      // The live feed leaves out large rows' contents (e.g. entries with images), so always
-      // fetch the full row before applying it.
+      onlineKeys.add(okey(universeId, r.tbl, r.key))
+      if (isOlder(r.tbl, r.key, r.updated_at)) return // a newer version already arrived directly
+      // The feed carries the whole (merged) row unless it's too big for it; then download it.
+      const tooBig = ((p as unknown as { errors?: unknown[] }).errors ?? []).length > 0
+      if (r.data && typeof r.data === 'object' && !tooBig) return applyNow([{ universeId, tbl: r.tbl, key: r.key, data: r.data }])
       fetching.add(`${r.tbl}	${r.key}`)
       clearTimeout(applyTimer)
-      applyTimer = window.setTimeout(fetchAndApply, 120)
+      applyTimer = window.setTimeout(fetchAndApply, 30)
     })
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'pv_rows' }, (p) => {
       const r = p.old as { universe_id: string; tbl: string; key: string }
       if (r.universe_id !== universeId) return
+      onlineKeys.delete(okey(universeId, r.tbl, r.key))
       deleteRow(r.tbl, r.key, universeId).then(refresh, (e) => console.warn('[sync] remote delete failed', e))
     })
     .subscribe((status) => {
       liveStatus.set(universeId, status === 'SUBSCRIBED' ? 'live' : status === 'CLOSED' ? 'connecting' : 'down')
+      // While disconnected we may miss deletions: forget what we knew to be online.
+      if (status !== 'SUBSCRIBED') for (const k of [...onlineKeys]) if (k.startsWith(`${universeId}|`)) onlineKeys.delete(k)
       problemListeners.forEach((fn) => fn())
     })
   liveStatus.set(universeId, 'connecting')
