@@ -6,6 +6,7 @@ import { Confirm, Empty, timeAgo, UniverseMark } from '../components/ui'
 import UniverseForm from '../components/UniverseForm'
 import WhatsNew from '../components/WhatsNew'
 import { db, useQuery, type Universe, type UniverseExport } from '../data'
+import { isTauri } from '../data/drivers'
 import { openTextFile } from '../files'
 import { backUpUniverse } from '../history'
 import { APP_VERSION, installUpdate, OFFICIAL_BUILD, openExternal, RELEASES_REPO, useUpdateCheck } from '../updates'
@@ -108,7 +109,13 @@ export default function Home() {
 
         <WhatsNew />
 
-        {updates.update && (
+        {!isTauri() && (
+          <p className="mb-5 rounded-lg bg-sunken px-3 py-2 text-xs text-muted">
+            You're using the web version. Your universes are saved in this browser; share a universe (or back it up) to keep it safe and use it on other
+            devices.
+          </p>
+        )}
+        {isTauri() && updates.update && (
           <div className="mb-5 flex items-center gap-3 rounded-lg border border-accent/30 bg-accent-soft px-3 py-2 text-sm text-accent-ink">
             <ArrowUpCircle className="size-4 shrink-0" />
             <span>
@@ -223,11 +230,22 @@ export default function Home() {
         </div>
         <footer className="mt-12 flex items-center gap-3 border-t border-line pt-4 text-xs text-faint">
           Providence v{APP_VERSION}
-          <button className="hover:text-ink hover:underline" disabled={updates.checking} onClick={updates.check}>
-            {updates.checking ? 'Checking…' : 'Check for updates'}
-          </button>
-          {!updates.checking && updates.checked === 'none' && <span>You're up to date.</span>}
-          {!updates.checking && updates.checked === 'error' && <span>Couldn't reach GitHub.</span>}
+          {isTauri() ? (
+            <>
+              <button className="hover:text-ink hover:underline" disabled={updates.checking} onClick={updates.check}>
+                {updates.checking ? 'Checking…' : 'Check for updates'}
+              </button>
+              {!updates.checking && updates.checked === 'none' && <span>You're up to date.</span>}
+              {!updates.checking && updates.checked === 'error' && <span>Couldn't reach GitHub.</span>}
+            </>
+          ) : (
+            <span>
+              Web version ·{' '}
+              <button className="hover:text-ink hover:underline" onClick={() => openExternal(`https://github.com/${RELEASES_REPO}/releases/latest`)}>
+                Get the desktop app
+              </button>
+            </span>
+          )}
           <button
             className="ml-auto hover:text-ink hover:underline"
             title="Copies a short report of this device's sync state (no universe content) to paste when something isn't syncing"

@@ -31,8 +31,10 @@ Needs Node.js 20+ and Rust (`winget install Rustlang.Rustup`) plus the Visual St
 For development: `npm run desktop` runs the app with live reloading. `npm run desktop:build` builds the
 installer in `src-tauri/target/release/bundle`.
 
-The browser version (`npm run dev`) is on hold: the code still supports it, but Providence is used as a
-desktop app.
+The web version is published to GitHub Pages (https://paperfling77.github.io/Providence/) by
+`.github/workflows/web.yml` whenever a release is tagged, so it's always the same version as the
+desktop app. In a browser, universes are stored in that browser (IndexedDB); shared universes sync
+the same way as on the desktop. `npm run dev` runs it locally.
 
 ## AI assistant (MCP)
 Providence includes an MCP server so Claude (Claude Code, or any MCP client) can review, revise and

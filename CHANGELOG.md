@@ -3,6 +3,11 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.15
+
+- Providence on the web: use it in a browser at https://paperfling77.github.io/Providence/ (your universes are saved in that browser; shared universes sync with the desktop app).
+- Links to entries: the link button on an entry copies a web link. Anyone the universe is shared with can open it; if their browser doesn't have the universe yet, it's downloaded after they sign in.
+
 ## 0.1.14
 
 - Pictures in descriptions can be resized: drag the corner handle (double-click it for full size).

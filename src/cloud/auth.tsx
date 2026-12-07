@@ -5,6 +5,8 @@ import { SWATCHES } from '../components/ColorPicker'
 import { Modal } from '../components/ui'
 import { supabase } from './client'
 import { setSyncUser } from './sync'
+import { isTauri } from '../data/drivers'
+import { WEB_APP_URL } from './config'
 
 export interface Profile {
   id: string
@@ -142,7 +144,12 @@ export function AuthDialog({ onClose }: { onClose: () => void }) {
     const res =
       mode === 'in'
         ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password, options: { data: { name: name.trim() } } })
+        : await supabase.auth.signUp({
+            email,
+            password,
+            // The confirmation email opens the web version (the desktop app can't be opened from a link).
+            options: { data: { name: name.trim() }, emailRedirectTo: isTauri() ? WEB_APP_URL : location.origin + location.pathname },
+          })
     setBusy(false)
     if (res.error) return setMsg({ text: res.error.message, error: true })
     if (mode === 'up' && !res.data.session) setMsg({ text: 'Check your email to confirm your account, then sign in.' })

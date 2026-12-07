@@ -28,6 +28,8 @@ export async function browserSql(): Promise<Sql> {
     import('sql.js/dist/sql-wasm.wasm?url'),
   ])
   const SQL = await initSqlJs({ locateFile: () => wasmUrl })
+  // Ask the browser to keep Providence's data rather than clearing it when space runs low.
+  navigator.storage?.persist?.().catch(() => {})
   const saved = await idb('get')
   const db = new SQL.Database(saved ?? undefined)
 

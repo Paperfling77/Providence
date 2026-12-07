@@ -84,6 +84,7 @@ export function useUpdateCheck() {
   const [checked, setChecked] = useState<'none' | 'error' | null>(null)
 
   const run = async (manual = false) => {
+    if (!isTauri()) return // the web version is always the latest
     setChecking(true)
     try {
       const u = await checkForUpdate()

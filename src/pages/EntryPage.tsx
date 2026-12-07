@@ -1,4 +1,4 @@
-import { Check, Crop, ImagePlus, Loader2, Map as MapIcon, Trash2, X, History as HistoryIcon } from 'lucide-react'
+import { Check, Crop, ImagePlus, Link as LinkIcon, Loader2, Map as MapIcon, Trash2, X, History as HistoryIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useProfile } from '../cloud/auth'
@@ -7,6 +7,8 @@ import { getRoomDoc, type RoomYProvider } from '../cloud/yjsProvider'
 import BackButton from '../components/BackButton'
 import CategorySelect from '../components/CategorySelect'
 import AudioClips from '../components/AudioClips'
+import { WEB_APP_URL } from '../cloud/config'
+import { isTauri } from '../data/drivers'
 import { storeMedia } from '../components/editor/Media'
 import type { Editor } from '@tiptap/react'
 import Connections from '../components/Connections'
@@ -38,6 +40,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
   const editorRef = useRef<Editor | null>(null)
   const [, setEditorReady] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
   const moveIntoDescription = async () => {
     const ed = editorRef.current
     if (!ed) return
@@ -158,6 +161,17 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
           <MapIcon className="size-4" />
         </Link>
       )}
+      <button
+        className="btn-ghost"
+        title="Copy a link to this entry (opens in the web version; works for anyone the universe is shared with)"
+        onClick={async () => {
+          await navigator.clipboard.writeText(`${isTauri() ? WEB_APP_URL : window.location.origin + window.location.pathname}#/u/${universe.id}/e/${entry.id}`)
+          setLinkCopied(true)
+          setTimeout(() => setLinkCopied(false), 1500)
+        }}
+      >
+        {linkCopied ? <Check className="size-4 text-accent" /> : <LinkIcon className="size-4" />}
+      </button>
       <button className="btn-ghost" title="This entry's history: see and restore earlier versions" onClick={() => setShowHistory(true)}>
         <HistoryIcon className="size-4" />
       </button>

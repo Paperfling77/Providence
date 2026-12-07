@@ -5,3 +5,6 @@
  */
 export const SUPABASE_URL = 'https://xiwkvcemjomvgqedgjsm.supabase.co'
 export const SUPABASE_KEY = 'sb_publishable_tJjipFD9-YH5tVD7KOAztQ_xzcJ9SNz'
+
+/** Where the web version of Providence lives (GitHub Pages). Shared links point here. */
+export const WEB_APP_URL = 'https://paperfling77.github.io/Providence/'

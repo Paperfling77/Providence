@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router'
 import { normalize, type Calendar } from '../calendar'
 import { useScrollMemory } from '../navHistory'
 import { childrenOf, iconOf, subtreeIds } from '../categories'
-import { Avatar, useProfile } from '../cloud/auth'
+import { AuthDialog, Avatar, useProfile } from '../cloud/auth'
 import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useRoom, useViewers } from '../cloud/presence'
 import { supabase } from '../cloud/client'
 import { APP_VERSION, isNewer, OFFICIAL_BUILD } from '../updates'
@@ -136,13 +136,7 @@ export default function UniverseLayout() {
     }
   }, [data, newEntry, role, viewMode, uid, newerVersion])
 
-  if (data && !data.universe) {
-    return (
-      <div className="p-10">
-        Universe not found. <Link className="text-accent-ink underline" to="/">Back to universes</Link>
-      </div>
-    )
-  }
+  if (data && !data.universe) return <OpenShared universeId={uid} />
   if (!ctx) return null
   const uncategorized = ctx.entries.filter((e) => !e.categoryIds.length)
 
@@ -463,6 +457,60 @@ function ConnectionStatus({ universeId }: { universeId: string }) {
       <span className={`size-2 shrink-0 rounded-full ${dot}`} />
       <span className="font-medium text-ink">{label}</span>
       <span className="ml-auto truncate text-faint">{detail}</span>
+    </div>
+  )
+}
+
+/**
+ * A link to a universe this device doesn't have yet (e.g. shared with you, opened in a new browser):
+ * if you're a member online, download it and carry on to the linked page; otherwise say why not.
+ */
+function OpenShared({ universeId }: { universeId: string }) {
+  const me = useProfile()
+  const [state, setState] = useState<'checking' | 'signin' | 'nope' | 'error'>('checking')
+  const [signingIn, setSigningIn] = useState(false)
+  useEffect(() => {
+    if (!me) return setState('signin')
+    setState('checking')
+    let live = true
+    supabase
+      .from('pv_members')
+      .select('role')
+      .eq('universe_id', universeId)
+      .eq('user_id', me.id)
+      .maybeSingle()
+      .then(async ({ data, error }) => {
+        if (!live) return
+        if (error) return setState('error')
+        if (!data) return setState('nope')
+        try {
+          await pullUniverse(universeId, (data as { role: string }).role) // the page then loads normally
+        } catch {
+          if (live) setState('error')
+        }
+      })
+    return () => {
+      live = false
+    }
+  }, [me?.id, universeId])
+  const back = (
+    <Link className="text-accent-ink underline" to="/">
+      Back to universes
+    </Link>
+  )
+  return (
+    <div className="mx-auto max-w-md p-10 text-center">
+      {state === 'checking' && <p className="text-muted">Opening the shared universe…</p>}
+      {state === 'signin' && (
+        <>
+          <p className="mb-3 text-muted">This universe isn't on this device. If it's been shared with you, sign in to open it.</p>
+          <button className="btn-primary" onClick={() => setSigningIn(true)}>Sign in</button>
+          <p className="mt-4 text-sm">{back}</p>
+          {signingIn && <AuthDialog onClose={() => setSigningIn(false)} />}
+        </>
+      )}
+      {state === 'nope' && <p className="text-muted">This universe isn't on this device, and it hasn't been shared with your account. {back}</p>}
+      {state === 'error' && <p className="text-muted">Couldn't reach the server to open this universe. Check your connection and try again. {back}</p>}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { Sparkles, X } from 'lucide-react'
 import { useState } from 'react'
 import changelog from '../../CHANGELOG.md?raw'
+import { isTauri } from '../data/drivers'
 import { APP_VERSION } from '../updates'
 
 const SEEN_KEY = 'providence.seenVersion'
@@ -30,7 +31,8 @@ function parse(md: string) {
  */
 export default function WhatsNew() {
   // Versions before this panel existed didn't record anything, so no record means 0.1.3 or older.
-  const [seen, setSeen] = useState(() => localStorage.getItem(SEEN_KEY) ?? '0.1.3')
+  // On the web, a first visit starts fresh (no backlog of notes).
+  const [seen, setSeen] = useState(() => localStorage.getItem(SEEN_KEY) ?? (isTauri() ? '0.1.3' : APP_VERSION))
   const since = parse(changelog).filter((v) => newer(v.version, seen) && !newer(v.version, APP_VERSION))
   if (!since.length) return null
   const close = () => (localStorage.setItem(SEEN_KEY, APP_VERSION), setSeen(APP_VERSION))
