@@ -16,7 +16,7 @@ type ServerRow = { universe_id: string; tbl: string; key: string; data: Row; upd
 const server = {
   rows: new Map<string, ServerRow>(),
   /** Make the next upserts fail: 'transient' = no answer, number = HTTP status. */
-  failUpsert: null as null | 'transient' | number,
+  failUpsert: null as null | 'transient' | 'full' | number,
   /** Refuse upserts for rows whose key is in this set (400). */
   refuseKeys: new Set<string>(),
   upserts: [] as ServerRow[],
@@ -59,6 +59,7 @@ function query(table: string) {
     upsert: async (input: ServerRow | ServerRow[]) => {
       if (table !== 'pv_rows') return { error: null, status: 201 }
       if (server.failUpsert === 'transient') return { error: { message: 'TypeError: Failed to fetch', code: '' }, status: 0 }
+      if (server.failUpsert === 'full') return { error: { message: 'storage full', code: 'PV002' }, status: 400 }
       if (typeof server.failUpsert === 'number') return { error: { message: 'Payload too large', code: '' }, status: server.failUpsert }
       const list = Array.isArray(input) ? input : [input]
       if (list.some((r) => server.refuseKeys.has(r.key))) return { error: { message: 'refused', code: '22P02' }, status: 400 }
@@ -252,6 +253,22 @@ describe('uploading', () => {
     server.refuseKeys.clear()
     await sync.pullUniverse(uni, 'owner')
     expect(online(uni, 'entries', bad.id)).toBeTruthy()
+  })
+
+  it('keeps uploads waiting while storage is full, but still sends deletions', async () => {
+    const uni = await sharedUniverse()
+    const old = await store.createEntry(uni, [], 'Old')
+    await sync.flush()
+    server.failUpsert = 'full'
+    const fresh = await store.createEntry(uni, [], 'New')
+    await store.deleteEntry(old.id)
+    await sync.flush()
+    expect(online(uni, 'entries', old.id)).toBeFalsy() // the deletion made room
+    expect(online(uni, 'entries', fresh.id)).toBeFalsy()
+    expect(await pending()).toBeGreaterThan(0) // waiting, not skipped
+    server.failUpsert = null
+    await sync.flush()
+    expect(online(uni, 'entries', fresh.id)).toMatchObject({ name: 'New' })
   })
 
   it('treats 413 Too Large as a refused row, not as connection trouble', async () => {

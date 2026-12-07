@@ -138,6 +138,18 @@ async function syncLevel(): Promise<number> {
   return (serverLevel = 0)
 }
 
+/**
+ * Whether live channels are private (server level 3: members-only, editors-only edits). If the
+ * server can't be asked right now, assume it's up to date.
+ */
+export async function liveIsPrivate(): Promise<boolean> {
+  try {
+    return (await syncLevel()) >= 3
+  } catch {
+    return true
+  }
+}
+
 /** Universes this device shares (with the user's role in each). */
 export async function sharedUniverses(): Promise<Map<string, string>> {
   const rows = await sql().select<{ universe_id: string; role: string }>('SELECT universe_id, role FROM _shared')
@@ -203,6 +215,10 @@ function isTransient(e: Err) {
 }
 /** The server refused because this copy of Providence is older than one used in the universe. */
 const isOutdated = (e: Err) => e?.code === 'P0001'
+/** The server refused because the universe owner's shared storage is full (see schema.sql, limits). */
+const isFull = (e: Err) => e?.code === 'PV002'
+/** Refusals that apply to every change, not one row: keep the changes waiting instead of skipping. */
+const mustWait = (e: Err) => isOutdated(e) || isFull(e)
 /** Supabase results carry the HTTP status next to the error; keep them together. */
 const withStatus = (r: { error: Err | null; status?: number }) => (r.error ? { ...r.error, status: r.status } : null)
 
@@ -326,8 +342,14 @@ export async function flush() {
 
     // Upload in batches; if a batch is refused, send its rows one by one to find the bad ones.
     const byRow = new Map(ups.map((u) => [u.row, u]))
+    // Storage full: still send deletions (they make room), then keep the uploads waiting.
+    let full: Err | null = null
     for (const batch of sizedBatches(ups.map((u) => u.row))) {
       const error = withStatus(await supabase.from('pv_rows').upsert(batch))
+      if (error && isFull(error)) {
+        full = error
+        break
+      }
       if (!error) {
         for (const r of batch) {
           const u = byRow.get(r)!
@@ -337,7 +359,7 @@ export async function flush() {
         }
         continue
       }
-      if (isTransient(error) || isOutdated(error)) throw error
+      if (isTransient(error) || mustWait(error)) throw error
       for (const r of batch) {
         const u = byRow.get(r)!
         const one = withStatus(await supabase.from('pv_rows').upsert(r))
@@ -345,13 +367,17 @@ export async function flush() {
           await setSynced(u.c.universe_id, u.c.tbl, u.c.key, u.hashes)
           await sentOk(u.c)
           onlineKeys.add(okey(u.c.universe_id, u.c.tbl, u.c.key))
-        } else if (isTransient(one) || isOutdated(one)) throw one
+        } else if (isFull(one)) {
+          full = one
+          break
+        } else if (isTransient(one) || mustWait(one)) throw one
         else await skip(u.c, one)
       }
+      if (full) break
     }
     for (const d of deletes) {
       const error = withStatus(await supabase.from('pv_rows').delete().match({ universe_id: d.universe_id, tbl: d.tbl, key: d.key }))
-      if (error && (isTransient(error) || isOutdated(error))) throw error
+      if (error && (isTransient(error) || mustWait(error))) throw error
       if (error) await skip(d, error)
       else {
         await setSynced(d.universe_id, d.tbl, d.key, null)
@@ -359,6 +385,8 @@ export async function flush() {
         onlineKeys.delete(okey(d.universe_id, d.tbl, d.key))
       }
     }
+
+    if (full) throw full
 
     for (const r of renamed) supabase.from('pv_universes').update({ name: r.name }).eq('id', r.id).then(() => {}, () => {})
     if (ups.length) lastUpload = { rows: ups.length, ms: Math.round(performance.now() - started), at: new Date().toISOString() }
@@ -377,10 +405,12 @@ export async function flush() {
     setUploadProblem(
       isOutdated(e as Err)
         ? `${n} changes are waiting: someone uses a newer Providence in this universe. Update (on the Universes page) and they'll be sent.`
-        : `${n} changes haven't reached the server yet; retrying (${(e as Err)?.message ?? String(e)}).`,
+        : isFull(e as Err)
+          ? `${n} changes are waiting: ${(e as Err).message ?? 'the shared storage is full.'}`
+          : `${n} changes haven't reached the server yet; retrying (${(e as Err)?.message ?? String(e)}).`,
     )
     clearTimeout(timer)
-    timer = window.setTimeout(flush, 5000)
+    timer = window.setTimeout(flush, isFull(e as Err) ? 60_000 : 5000)
   } finally {
     flushing = false
     if (flushAgain) {
@@ -565,8 +595,16 @@ export function subscribeUniverse(universeId: string) {
     }
     applyNow(rows)
   }
-  const ch = supabase
-    .channel(`rows:${universeId}`)
+  // Private channels (level 3+): only members can listen and only editors can send.
+  let stopped = false
+  let ch: RealtimeChannel | null = null
+  liveIsPrivate().then((priv) => {
+    if (stopped) return
+    ch = openRows(priv)
+    channels.set(universeId, ch)
+  })
+  const openRows = (priv: boolean) => supabase
+    .channel(`rows:${universeId}`, { config: { private: priv } })
     // Fast path: changes sent directly by the person who made them (see sendDirect).
     .on('broadcast', { event: 'row' }, ({ payload }) => {
       const r = payload as { tbl: string; key: string; data: Row; at?: string; by: string | null }
@@ -600,9 +638,9 @@ export function subscribeUniverse(universeId: string) {
       problemListeners.forEach((fn) => fn())
     })
   liveStatus.set(universeId, 'connecting')
-  channels.set(universeId, ch)
   return () => {
-    ch.unsubscribe()
+    stopped = true
+    ch?.unsubscribe()
     channels.delete(universeId)
     liveStatus.delete(universeId)
   }

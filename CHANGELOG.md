@@ -3,6 +3,12 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.16
+
+- Shared universes are more private: only the people a universe is shared with can join its live updates, and only editors can send changes. Your name and email are only visible to people you share a universe with.
+- Sharing limits: each account can share up to 10 universes and up to 100 MB of shared content. If the space is full, your changes wait (with a message) instead of being lost; deleting pictures or sounds makes room.
+- Update to keep live editing with others: older versions can't join the private live updates.
+
 ## 0.1.15
 
 - Providence on the web: use it in a browser at https://paperfling77.github.io/Providence/ (your universes are saved in that browser; shared universes sync with the desktop app).

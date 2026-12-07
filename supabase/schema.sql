@@ -225,3 +225,99 @@ create trigger pv_rows_keep_fields before insert or update on pv_rows for each r
 -- Lets the app know which of these server features are set up.
 create or replace function pv_sync_level() returns int language sql immutable as $$ select 2 $$;
 grant execute on function pv_sync_level() to authenticated;
+
+-- ---------- privacy and limits (Providence 0.1.16+, sync level 3) ----------
+
+-- Profiles (name, email, colour) are visible only to yourself and to people you share a universe with.
+create or replace function pv_shares_with(other uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select other = auth.uid() or exists (
+    select 1 from pv_members a join pv_members b on a.universe_id = b.universe_id
+    where a.user_id = auth.uid() and b.user_id = other)
+$$;
+grant execute on function pv_shares_with(uuid) to authenticated;
+drop policy if exists "profiles readable" on pv_profiles;
+create policy "profiles readable" on pv_profiles for select to authenticated using (pv_shares_with(id));
+
+-- Live channels are private: only members of a universe can join its channels.
+--   room:<id>  where people are, cursors          members can send
+--   edit:<id>  description edits                  editors can send
+--   rows:<id>  changes sent directly to others    editors can send
+-- (Policies only; never "alter table realtime.messages", which Supabase manages.)
+create or replace function pv_topic_universe(t text) returns uuid
+language sql immutable as $$
+  select case when t ~ '^(room|edit|rows):[0-9a-fA-F-]{36}$' then split_part(t, ':', 2)::uuid end
+$$;
+grant execute on function pv_topic_universe(text) to authenticated;
+
+drop policy if exists "pv members listen" on realtime.messages;
+create policy "pv members listen" on realtime.messages for select to authenticated
+  using (public.pv_is_member(public.pv_topic_universe(realtime.topic())));
+drop policy if exists "pv members send" on realtime.messages;
+create policy "pv members send" on realtime.messages for insert to authenticated
+  with check (case split_part(realtime.topic(), ':', 1)
+    when 'room' then public.pv_is_member(public.pv_topic_universe(realtime.topic()))
+    when 'edit' then public.pv_can_edit(public.pv_topic_universe(realtime.topic()))
+    when 'rows' then public.pv_can_edit(public.pv_topic_universe(realtime.topic()))
+    else false end);
+
+-- Limits, so one account can't fill the project's free database (500 MB). Change the numbers here.
+create or replace function pv_max_universes() returns int language sql immutable as $$ select 10 $$;
+create or replace function pv_max_bytes() returns bigint language sql immutable as $$ select 100 * 1024 * 1024::bigint $$;
+
+-- Storage used by each shared universe (counts against its owner). Only the server changes it.
+alter table pv_universes add column if not exists bytes bigint not null default 0;
+revoke insert, update on pv_universes from authenticated;
+grant insert (id, name, owner) on pv_universes to authenticated;
+grant update (name) on pv_universes to authenticated;
+
+create or replace function pv_universes_limit() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if (select count(*) from pv_universes where owner = new.owner) >= pv_max_universes() then
+    raise exception 'You can share up to % universes. Stop sharing one to share another.', pv_max_universes()
+      using errcode = 'PV001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists pv_universes_limit on pv_universes;
+create trigger pv_universes_limit before insert on pv_universes for each row execute function pv_universes_limit();
+
+create or replace function pv_rows_usage() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  delta bigint := 0;
+  u uuid;
+  own uuid;
+  used bigint;
+begin
+  if tg_op in ('INSERT', 'UPDATE') then delta := delta + octet_length(new.data::text); u := new.universe_id; end if;
+  if tg_op in ('UPDATE', 'DELETE') then delta := delta - octet_length(old.data::text); u := old.universe_id; end if;
+  update pv_universes set bytes = greatest(0, bytes + delta) where id = u returning owner into own;
+  if delta > 0 and own is not null then
+    select sum(bytes) into used from pv_universes where owner = own;
+    if used > pv_max_bytes() then
+      raise exception 'This universe''s owner has used their % MB of shared storage. Remove some pictures or sounds (or stop sharing a universe) to make room.', pv_max_bytes() / 1024 / 1024
+        using errcode = 'PV002';
+    end if;
+  end if;
+  return null;
+end $$;
+drop trigger if exists pv_rows_usage on pv_rows;
+create trigger pv_rows_usage after insert or update or delete on pv_rows for each row execute function pv_rows_usage();
+
+-- Live descriptions are stored whole; keep any one of them to a sane size.
+create or replace function pv_ydocs_limit() returns trigger language plpgsql as $$
+begin
+  if octet_length(new.state) > 20 * 1024 * 1024 then
+    raise exception 'This description is too large to share (over 20 MB).' using errcode = 'PV002';
+  end if;
+  return new;
+end $$;
+drop trigger if exists pv_ydocs_limit on pv_ydocs;
+create trigger pv_ydocs_limit before insert or update on pv_ydocs for each row execute function pv_ydocs_limit();
+
+-- Count what's already there.
+update pv_universes u set bytes = coalesce((select sum(octet_length(r.data::text)) from pv_rows r where r.universe_id = u.id), 0);
+
+create or replace function pv_sync_level() returns int language sql immutable as $$ select 3 $$;

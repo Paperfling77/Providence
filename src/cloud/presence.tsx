@@ -5,6 +5,7 @@ import { useLocation } from 'react-router'
 import { Avatar, useProfile } from './auth'
 import { supabase } from './client'
 import { roomStatus } from './roomStatus'
+import { liveIsPrivate } from './sync'
 
 /** Someone else in the same shared universe. */
 export interface Peer {
@@ -20,6 +21,8 @@ type Listener = (payload: Record<string, unknown>) => void
 /** Broadcast events carried by a room (listeners must be known before the channel connects). */
 export const ROOM_EVENTS = ['cursor', 'y-update', 'y-sync', 'y-aw'] as const
 export type RoomEvent = (typeof ROOM_EVENTS)[number]
+/** Events that change content: on private servers they travel on the editors-only channel. */
+const EDIT_EVENTS: readonly RoomEvent[] = ['y-update']
 
 interface Room {
   peers: Peer[]
@@ -49,29 +52,55 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
   const entryId = /\/e\/([^/]+)/.exec(path)?.[1] ?? null
   const [joins, setJoins] = useState(0) // bumps on every (re)connect, so we announce ourselves again
 
+  // Two channels: the room (where people are, cursors; every member can talk) and, on servers
+  // with private channels, a separate one for description edits that only editors can send to.
+  const editRef = useRef<RealtimeChannel | null>(null)
   useEffect(() => {
     if (!enabled || !me) return
-    const ch = supabase.channel(`room:${universeId}`, { config: { presence: { key: SESSION }, broadcast: { self: false } } })
-    ch.on('presence', { event: 'sync' }, () => {
-      const state = ch.presenceState<Peer>()
-      const list = Object.values(state)
-        .flat()
-        .filter((p) => p.session !== SESSION)
-      setPeers(list)
-    })
-    for (const ev of ROOM_EVENTS) ch.on('broadcast', { event: ev }, ({ payload }) => listeners.current.get(ev)?.forEach((fn) => fn(payload)))
-    ch.subscribe((status, err) => {
-      roomStatus.set(universeId, { state: status, error: err?.message ?? null, peers: roomStatus.get(universeId)?.peers ?? 0 })
-      if (status === 'SUBSCRIBED') {
+    let stopped = false
+    const opened: RealtimeChannel[] = []
+    liveIsPrivate().then((priv) => {
+      if (stopped) return
+      const ch = supabase.channel(`room:${universeId}`, { config: { private: priv, presence: { key: SESSION }, broadcast: { self: false } } })
+      const edit = priv ? supabase.channel(`edit:${universeId}`, { config: { private: true, broadcast: { self: false } } }) : ch
+      opened.push(ch)
+      if (edit !== ch) opened.push(edit)
+      editRef.current = edit
+      ch.on('presence', { event: 'sync' }, () => {
+        const state = ch.presenceState<Peer>()
+        const list = Object.values(state)
+          .flat()
+          .filter((p) => p.session !== SESSION)
+        setPeers(list)
+      })
+      // Each event is only accepted from its own channel (a viewer can talk in the room, but
+      // edits sent there are ignored).
+      for (const ev of ROOM_EVENTS)
+        (EDIT_EVENTS.includes(ev) ? edit : ch).on('broadcast', { event: ev }, ({ payload }) => listeners.current.get(ev)?.forEach((fn) => fn(payload)))
+      let roomUp = false
+      let editUp = edit === ch
+      const ready = () => {
+        if (!roomUp || !editUp) return
         setChannel(ch)
         setJoins((n) => n + 1)
       }
+      ch.subscribe((status, err) => {
+        roomStatus.set(universeId, { state: status, error: err?.message ?? null, peers: roomStatus.get(universeId)?.peers ?? 0 })
+        if (status === 'SUBSCRIBED') (roomUp = true), ready()
+      })
+      if (edit !== ch)
+        edit.subscribe((status, err) => {
+          if (status === 'SUBSCRIBED') (editUp = true), ready()
+          else if (err) console.warn('[room] edit channel', status, err.message)
+        })
     })
     return () => {
+      stopped = true
       setChannel(null)
       setPeers([])
       roomStatus.delete(universeId)
-      ch.unsubscribe()
+      editRef.current = null
+      for (const c of opened) c.unsubscribe()
     }
   }, [universeId, enabled, me?.id])
   useEffect(() => {
@@ -109,7 +138,9 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
     listeners.current.get(event)!.add(fn)
     return () => void listeners.current.get(event)?.delete(fn)
   }
-  const send = (event: RoomEvent, payload: Record<string, unknown>) => channel?.send({ type: 'broadcast', event, payload })
+  const send = (event: RoomEvent, payload: Record<string, unknown>) => {
+    if (channel) (EDIT_EVENTS.includes(event) ? editRef.current : channel)?.send({ type: 'broadcast', event, payload })
+  }
 
   return <RoomContext.Provider value={{ peers, channel, listen, send }}>{children}</RoomContext.Provider>
 }
