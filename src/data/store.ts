@@ -5,6 +5,9 @@ import type {
   EntryVersion,
   EntryDate,
   EntryPlace,
+  PageTemplate,
+  RichDoc,
+  PageTemplatePatch,
   MapInfo,
   MapPin,
   EraPatch,
@@ -60,6 +63,11 @@ export interface DataStore {
 
   /** Traits (field templates) with their fields, in display order. */
   listTraits(universeId: string): Promise<Trait[]>
+  listPageTemplates(universeId: string): Promise<PageTemplate[]>
+  createPageTemplate(universeId: string, name: string, style?: PageTemplate['style'], body?: RichDoc | null): Promise<PageTemplate>
+  updatePageTemplate(id: string, patch: PageTemplatePatch): Promise<void>
+  deletePageTemplate(id: string): Promise<void>
+  countTemplateUses(templateId: string): Promise<number>
   createTrait(universeId: string, name: string): Promise<Trait>
   updateTrait(id: string, patch: TraitPatch): Promise<void>
   deleteTrait(id: string): Promise<void>

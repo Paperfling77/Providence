@@ -7,6 +7,8 @@ import type {
   EntryVersion,
   EntryDate,
   EntryPlace,
+  PageTemplate,
+  PageTemplatePatch,
   MapInfo,
   MapPin,
   EraPatch,
@@ -55,6 +57,7 @@ export const SYNC_TABLES: { tbl: string; key: string; uni: string; pk: string[] 
   { tbl: 'map_pins', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
   { tbl: 'web_positions', key: 'R.entry_id', uni: 'R.universe_id', pk: ['entry_id'] },
   { tbl: 'assets', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
+  { tbl: 'page_templates', key: 'R.id', uni: 'R.universe_id', pk: ['id'] },
 ]
 
 /** A row's sync key (as the triggers compute it), from its column values. */
@@ -188,7 +191,7 @@ const MIGRATIONS: string[][] = [
     `CREATE TABLE _sync_flag (applying INTEGER NOT NULL)`,
     `INSERT INTO _sync_flag (applying) VALUES (0)`,
     `CREATE TABLE IF NOT EXISTS _applying (tbl TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (tbl, key))`,
-    ...syncTriggers(undefined, ['web_positions', 'assets']),
+    ...syncTriggers(undefined, ['web_positions', 'assets', 'page_templates']),
   ],
   // v13: history snapshots (full copies of a universe, kept on this device only).
   [
@@ -223,8 +226,8 @@ const MIGRATIONS: string[][] = [
     `CREATE TABLE IF NOT EXISTS _unsent (universe_id TEXT NOT NULL, tbl TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (universe_id, tbl, key))`,
     `CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, universe_id TEXT NOT NULL, data TEXT NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS assets_universe ON assets (universe_id)`,
-    ...SYNC_TABLES.flatMap((t) => ['insert', 'update', 'delete'].map((op) => `DROP TRIGGER IF EXISTS sync_${t.tbl}_${op}`)),
-    ...syncTriggers(),
+    ...SYNC_TABLES.filter((t) => t.tbl !== 'page_templates').flatMap((t) => ['insert', 'update', 'delete'].map((op) => `DROP TRIGGER IF EXISTS sync_${t.tbl}_${op}`)),
+    ...syncTriggers(undefined, ['page_templates']),
   ],
   // v21: a counter other programs (the MCP server for AI assistants) bump after changing the
   // database, so the open app notices, refreshes and syncs the changes.
@@ -232,6 +235,15 @@ const MIGRATIONS: string[][] = [
   // v22: this device's copy of shared descriptions' live-editing documents (Yjs), so reopening an
   // entry doesn't download them again; server_at = the server version this copy includes.
   [`CREATE TABLE IF NOT EXISTS _ydocs (universe_id TEXT NOT NULL, doc TEXT NOT NULL, state TEXT NOT NULL, server_at TEXT, PRIMARY KEY (universe_id, doc))`],
+  // v23: page templates (Fandom-style infoboxes / notices / blocks inserted into entries).
+  [
+    `CREATE TABLE IF NOT EXISTS page_templates (
+      id TEXT PRIMARY KEY, universe_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+      style TEXT NOT NULL DEFAULT 'block', color TEXT NOT NULL DEFAULT '', body TEXT, sort INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS page_templates_universe ON page_templates (universe_id)`,
+    ...syncTriggers(['page_templates']),
+  ],
 ]
 
 /** The database version this code expects (number of migrations). */
@@ -545,6 +557,7 @@ export class SqlStore implements DataStore {
     // Explicit child deletes so it works even where foreign keys are off.
     await this.sql.execute('DELETE FROM web_positions WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM assets WHERE universe_id = ?', [id])
+    await this.sql.execute('DELETE FROM page_templates WHERE universe_id = ?', [id]).catch(() => {})
     await this.sql.execute('DELETE FROM _ydocs WHERE universe_id = ?', [id]).catch(() => {})
     await this.sql.execute('DELETE FROM links WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM entry_categories WHERE entry_id IN (SELECT id FROM entries WHERE universe_id = ?)', [id])
@@ -1010,6 +1023,59 @@ export class SqlStore implements DataStore {
     )
   }
 
+  // ---- Page templates ----
+
+  async listPageTemplates(universeId: string) {
+    const rows = await this.sql.select('SELECT * FROM page_templates WHERE universe_id = ? ORDER BY sort, name', [universeId])
+    return rows.map(
+      (r): PageTemplate => ({
+        id: r.id as string,
+        universeId: r.universe_id as string,
+        name: r.name as string,
+        description: (r.description as string) ?? '',
+        style: (['infobox', 'notice'].includes(r.style as string) ? r.style : 'block') as PageTemplate['style'],
+        color: (r.color as string) ?? '',
+        body: r.body ? (JSON.parse(r.body as string) as RichDoc) : null,
+        sort: Number(r.sort),
+        updatedAt: r.updated_at as string,
+      }),
+    )
+  }
+
+  async createPageTemplate(universeId: string, name: string, style: PageTemplate['style'] = 'block', body: RichDoc | null = null) {
+    const id = uid()
+    const [{ n }] = await this.sql.select<{ n: number }>('SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM page_templates WHERE universe_id = ?', [universeId])
+    await this.sql.execute('INSERT INTO page_templates (id, universe_id, name, style, body, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+      id, universeId, name, style, body ? JSON.stringify(body) : null, Number(n), now(),
+    ])
+    await this.touchUniverse(universeId)
+    this.onChange()
+    return (await this.listPageTemplates(universeId)).find((t) => t.id === id)!
+  }
+
+  async updatePageTemplate(id: string, patch: PageTemplatePatch) {
+    const sets: string[] = []
+    const vals: unknown[] = []
+    for (const k of ['name', 'description', 'style', 'color', 'sort'] as const) {
+      if (patch[k] !== undefined) (sets.push(`${k} = ?`), vals.push(patch[k]))
+    }
+    if (patch.body !== undefined) (sets.push('body = ?'), vals.push(patch.body ? JSON.stringify(patch.body) : null))
+    if (!sets.length) return
+    await this.sql.execute(`UPDATE page_templates SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`, [...vals, now(), id])
+    this.onChange()
+  }
+
+  async deletePageTemplate(id: string) {
+    await this.sql.execute('DELETE FROM page_templates WHERE id = ?', [id])
+    this.onChange()
+  }
+
+  /** How many entries use a page template (it appears in their descriptions). */
+  async countTemplateUses(templateId: string) {
+    const [{ n }] = await this.sql.select<{ n: number }>('SELECT count(*) AS n FROM entries WHERE body LIKE ?', [`%"templateId":"${templateId}"%`])
+    return Number(n)
+  }
+
   async createTrait(universeId: string, name: string) {
     const id = uid()
     const [{ n }] = await this.sql.select<{ n: number }>('SELECT COALESCE(MAX(sort), -1) + 1 AS n FROM traits WHERE universe_id = ?', [universeId])
@@ -1367,6 +1433,7 @@ export class SqlStore implements DataStore {
     ['map_pins', 'universe_id = ?'],
     ['web_positions', 'universe_id = ?'],
     ['assets', 'universe_id = ?'],
+    ['page_templates', 'universe_id = ?'],
   ]
 
   async exportUniverse(universeId: string): Promise<UniverseExport> {

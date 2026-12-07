@@ -5,6 +5,7 @@ import CategoryPage from './pages/CategoryPage'
 import EntryPage from './pages/EntryPage'
 import Home from './pages/Home'
 import Overview from './pages/Overview'
+import EntryTypes from './pages/EntryTypes'
 import Templates from './pages/Templates'
 import UniverseLayout from './pages/UniverseLayout'
 import History from './pages/History'
@@ -23,6 +24,7 @@ export default function App() {
           <Route index element={<Overview />} />
           <Route path="c/:cid" element={<CategoryPage />} />
           <Route path="e/:eid" element={<EntryPage />} />
+          <Route path="types" element={<EntryTypes />} />
           <Route path="templates" element={<Templates />} />
           <Route path="history" element={<History />} />
           <Route path="web" element={<Web />} />

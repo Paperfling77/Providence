@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { formatDate, naturalPrecision, normalize, toTicks, type Calendar } from '../calendar'
 import type { DataStore } from '../data/store'
 import type { Category, Entry, EntrySummary, FieldDef, FieldKind, Ingredient, Trait, Universe } from '../data/types'
-import { docToMarkdown, markdownToDoc } from './markdown'
+import { docToMarkdown, markdownToDoc, templateFields } from './markdown'
 
 let store: DataStore
 /** The data store the tools work on (the app's own). */
@@ -60,7 +60,7 @@ async function context(u: Universe) {
     template(ref: string): Trait {
       const hit = traits.filter((t) => t.id === ref || norm1(t.name) === norm1(ref))
       if (hit.length === 1) return hit[0]
-      throw new UserError(`No template "${ref}". Templates: ${traits.map((t) => t.name).join(', ')}`)
+      throw new UserError(`No entry type "${ref}". Entry types: ${traits.map((t) => t.name).join(', ')}`)
     },
     /** A folder by name, or by path "Items/Weapons". */
     folder(ref: string): Category {
@@ -79,7 +79,7 @@ async function context(u: Universe) {
     pathOf,
   }
   function templateName(id: string | null) {
-    return id ? (traitById.get(id)?.name ?? '?') : 'no template'
+    return id ? (traitById.get(id)?.name ?? '?') : 'no entry type'
   }
   function pathOf(c: Category): string {
     const up = c.parentId ? catById.get(c.parentId) : undefined
@@ -121,7 +121,7 @@ async function fieldValues(ctx: Ctx, template: Trait, input: Record<string, unkn
   const out: Record<string, unknown> = {}
   for (const [name, raw] of Object.entries(input)) {
     const f = template.fields.find((x) => x.id === name || norm1(x.name) === norm1(name))
-    if (!f) throw new UserError(`The ${template.name} template has no field "${name}". Fields: ${template.fields.map((x) => `${x.name} (${x.kind})`).join(', ')}`)
+    if (!f) throw new UserError(`The ${template.name} entry type has no field "${name}". Fields: ${template.fields.map((x) => `${x.name} (${x.kind})`).join(', ')}`)
     out[f.id] = raw === null ? null : await convert(ctx, f, raw, notes)
   }
   return out
@@ -204,10 +204,19 @@ function imageFile(data: string) {
 /** Markdown → stored description. Local picture files referenced with ![](C:\…) are stored in the universe. */
 async function description(ctx: Ctx, md: string, notes: string[]) {
   const missing = new Set<string>()
-  const doc = markdownToDoc(md, (name) => {
-    const e = ctx.tryEntry(name)
-    return e ? { id: e.id, name: e.name } : null
-  }, missing)
+  const unknownTpl = new Set<string>()
+  const tpls = await store.listPageTemplates(ctx.u.id)
+  const doc = markdownToDoc(
+    md,
+    (name) => {
+      const e = ctx.tryEntry(name)
+      return e ? { id: e.id, name: e.name } : null
+    },
+    missing,
+    (name) => tpls.find((t) => t.id === name || norm1(t.name) === norm1(name))?.id ?? null,
+    unknownTpl,
+  )
+  if (unknownTpl.size) notes.push(`No template called ${[...unknownTpl].map((n) => `"${n}"`).join(', ')}: left as text. Templates: ${tpls.map((t) => t.name).join(', ') || 'none yet (create_template)'}.`)
   for (const n of doc.content) {
     if (n.type !== 'image') continue
     const src = String(n.attrs?.src ?? '')
@@ -238,14 +247,15 @@ async function entryMarkdown(ctx: Ctx, id: string, withLinks = true) {
   const t = e.templateId ? ctx.traitById.get(e.templateId) : undefined
   const folders = e.categoryIds.map((c) => ctx.catById.get(c)).filter(Boolean).map((c) => ctx.pathOf(c!))
   lines.push(`# ${e.name}`)
-  lines.push(`id: ${e.id} · template: ${t?.name ?? 'none'} · folders: ${folders.join(', ') || 'unfiled'}${e.tags.length ? ` · tags: ${e.tags.join(', ')}` : ''}`)
+  lines.push(`id: ${e.id} · entry type: ${t?.name ?? 'none'} · folders: ${folders.join(', ') || 'unfiled'}${e.tags.length ? ` · tags: ${e.tags.join(', ')}` : ''}`)
   if (e.summary) lines.push(`summary: ${e.summary}`)
   const f = readFields(ctx, e)
   if (Object.keys(f).length) lines.push('fields:', ...Object.entries(f).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`))
   if (e.image) lines.push('has a main image')
   if (e.gallery?.length) lines.push(`gallery: ${e.gallery.length} image(s)`)
   if (e.audio?.length) lines.push(`audio: ${e.audio.map((a) => a.name).join(', ')}`)
-  const body = docToMarkdown(e.body, (id) => ctx.byId.get(id)?.name ?? null)
+  const tpls = await store.listPageTemplates(ctx.u.id)
+  const body = docToMarkdown(e.body, (id) => ctx.byId.get(id)?.name ?? null, (id) => tpls.find((t) => t.id === id)?.name ?? null)
   lines.push('', body || '(no description)')
   if (withLinks) {
     const links = await store.listLinks(e.id)
@@ -261,10 +271,11 @@ async function entryMarkdown(ctx: Ctx, id: string, withLinks = true) {
 
 /** What the assistant is told about Providence when it connects. */
 export const INSTRUCTIONS =
-  'Providence is a world-building app. Universes hold entries (characters, locations, items, lore documents…) that use templates (with typed fields), sit in folders, and link to each other. ' +
-      'Start with list_universes and get_universe. Descriptions are Markdown; write @[Entry Name] to link another entry. ' +
-      'To build a universe from a document: create templates/folders it needs, then create_entries in one batch (so entries can reference each other), then eras/events for its history. ' +
-      'Your first change to a universe takes a History snapshot, so the user can roll back from the History page.'
+  'Providence is a world-building app. Universes hold entries (characters, locations, items, lore documents…) that each have an entry type (with typed fields), sit in folders, and link to each other. ' +
+  'Start with list_universes and get_universe. Descriptions are Markdown: @[Entry Name] links another entry; | pipe | tables |, ~~strike~~, ==highlight== and ```chart {json}``` blocks work too. ' +
+  'Templates are separate: reusable page pieces (infoboxes, notices) placed in a description with {{Template Name|Field=value|…}} on its own line; each page fills in its own values (see list_templates). ' +
+  'To build a universe from a document: create the entry types and folders it needs, then create_entries in one batch (so entries can reference each other), then eras/events for its history. ' +
+  'Your first change to a universe takes a History snapshot, so the user can roll back from the History page.'
 
 export interface ToolDef {
   name: string
@@ -306,7 +317,7 @@ tool('list_universes', 'Lists the universes in Providence with their entry count
 
 tool(
   'get_universe',
-  'Overview of a universe: description, templates with their fields, folders, entry counts, calendar, eras. Read this before reviewing or adding to a universe.',
+  'Overview of a universe: description, entry types with their fields, page templates, folders, entry counts, calendar, eras. Read this before reviewing or adding to a universe.',
   { universe: Uni },
   async ({ universe: ref }) => {
     const u = await universe(ref)
@@ -314,7 +325,7 @@ tool(
     const eras = await store.listEras(u.id)
     const events = await store.listEvents(u.id)
     const count = (tid: string | null) => ctx.entries.filter((e) => e.templateId === tid).length
-    const lines = [`# ${u.name}`, u.description || '(no description)', '', '## Templates']
+    const lines = [`# ${u.name}`, u.description || '(no description)', '', '## Entry types']
     for (const t of ctx.traits) {
       lines.push(`- ${t.name} (${count(t.id)} entries)${t.layout === 'document' ? ' [document layout]' : ''}${t.isPlace ? ' [location]' : ''}${t.description ? ` — ${t.description}` : ''}`)
       for (const f of t.fields) {
@@ -324,12 +335,14 @@ tool(
         )
       }
     }
-    if (count(null)) lines.push(`- (no template): ${count(null)} entries`)
+    if (count(null)) lines.push(`- (no entry type): ${count(null)} entries`)
+    const tpls = await store.listPageTemplates(u.id)
+    if (tpls.length) lines.push('', '## Templates (place with {{Name|Field=value}})', ...tpls.map((t) => `- ${t.name} (${t.style}) fields: ${templateFields(t.body).join(', ') || 'none'}${t.description ? ` — ${t.description}` : ''}`))
     lines.push('', '## Folders')
     for (const c of ctx.categories) {
       const n = ctx.entries.filter((e) => e.categoryIds.includes(c.id)).length
       const def = c.defaultTemplateId ? ctx.traitById.get(c.defaultTemplateId)?.name : null
-      lines.push(`- ${ctx.pathOf(c)} (${n})${def ? ` default template: ${def}` : ''}`)
+      lines.push(`- ${ctx.pathOf(c)} (${n})${def ? ` default entry type: ${def}` : ''}`)
     }
     lines.push('', '## Calendar', `${ctx.cal.months.length} months: ${ctx.cal.months.map((m) => `${m.name} (${m.days})`).join(', ')}; year label "${ctx.cal.yearLabel}"`)
     if (eras.length) lines.push('', '## Eras', ...eras.map((e) => `- ${e.name}: ${showDate(ctx.cal, e.start)} – ${showDate(ctx.cal, e.end)}`))
@@ -340,15 +353,15 @@ tool(
 
 tool(
   'list_entries',
-  'Lists entries in a universe (name, template, folders, summary), optionally filtered by template, folder or a search text.',
+  'Lists entries in a universe (name, entry type, folders, summary), optionally filtered by entry type, folder or a search text.',
   {
     universe: Uni,
-    template: z.string().optional(),
+    entry_type: z.string().optional(),
     folder: z.string().optional().describe('Folder name or path like "Items/Weapons"'),
     search: z.string().optional().describe('Searches names, summaries and descriptions'),
     limit: z.number().int().optional().describe('Default 200'),
   },
-  async ({ universe: ref, template, folder, search, limit }) => {
+  async ({ universe: ref, entry_type: template, folder, search, limit }) => {
     const u = await universe(ref)
     const ctx = await context(u)
     let list = search ? await store.search(u.id, search, 500) : ctx.entries
@@ -358,7 +371,7 @@ tool(
     if (!shown.length) return 'No entries match.'
     const lines = shown.map(
       (e) =>
-        `- ${e.name} [${e.templateId ? ctx.traitById.get(e.templateId)?.name : 'no template'}]${e.categoryIds.length ? ` in ${e.categoryIds.map((c) => ctx.catById.get(c)).filter(Boolean).map((c) => ctx.pathOf(c!)).join(', ')}` : ''}${e.summary ? ` — ${e.summary}` : ''}`,
+        `- ${e.name} [${e.templateId ? ctx.traitById.get(e.templateId)?.name : 'no entry type'}]${e.categoryIds.length ? ` in ${e.categoryIds.map((c) => ctx.catById.get(c)).filter(Boolean).map((c) => ctx.pathOf(c!)).join(', ')}` : ''}${e.summary ? ` — ${e.summary}` : ''}`,
     )
     if (list.length > shown.length) lines.push(`…and ${list.length - shown.length} more (raise limit or filter).`)
     return lines.join('\n')
@@ -377,9 +390,9 @@ tool(
 
 tool(
   'export_universe_text',
-  'Every entry of a universe (or one template) in full, as one Markdown document, for reviewing a whole universe. Paged: use offset to continue.',
-  { universe: Uni, template: z.string().optional(), offset: z.number().int().optional(), limit: z.number().int().optional().describe('Entries per page, default 40') },
-  async ({ universe: ref, template, offset = 0, limit = 40 }) => {
+  'Every entry of a universe (or of one entry type) in full, as one Markdown document, for reviewing a whole universe. Paged: use offset to continue.',
+  { universe: Uni, entry_type: z.string().optional(), offset: z.number().int().optional(), limit: z.number().int().optional().describe('Entries per page, default 40') },
+  async ({ universe: ref, entry_type: template, offset = 0, limit = 40 }) => {
     const ctx = await context(await universe(ref))
     const list = template ? ctx.entries.filter((e) => e.templateId === ctx.template(template).id) : ctx.entries
     const page = list.slice(offset, offset + limit)
@@ -399,7 +412,7 @@ const FieldSpec = z.object({
   unit: z.string().optional().describe('number, e.g. "kg"'),
   multiple: z.boolean().optional().describe('text / number / entry: a list of values'),
   range: z.boolean().optional().describe('date: a start and end'),
-  targets: z.array(z.string()).optional().describe('entry / ingredients: only entries of these templates'),
+  targets: z.array(z.string()).optional().describe('entry / ingredients: only entries of these entry types'),
 })
 
 async function addFields(ctx: Ctx, t: Trait, fields: z.infer<typeof FieldSpec>[]) {
@@ -416,15 +429,15 @@ async function addFields(ctx: Ctx, t: Trait, fields: z.infer<typeof FieldSpec>[]
   }
 }
 
-tool('create_universe', 'Creates a new, empty universe (no templates or folders yet).', { name: z.string(), description: z.string().optional() }, async ({ name, description }) => {
+tool('create_universe', 'Creates a new, empty universe (no entry types or folders yet).', { name: z.string(), description: z.string().optional() }, async ({ name, description }) => {
   const u = await store.createUniverse({ name, description: description ?? '', icon: 'globe' })
   snapshotted.add(u.id) // nothing to protect yet
-  return `Created universe "${u.name}" (id ${u.id}). It starts empty: create the templates and folders it needs (create_template, create_folder), then entries.`
+  return `Created universe "${u.name}" (id ${u.id}). It starts empty: create the entry types and folders it needs (create_entry_type, create_folder), then entries.`
 })
 
 tool(
-  'create_template',
-  'Adds a template (a kind of entry, e.g. Faction, Spell, Ship) with its fields. layout "document" is for long-form lore; is_location makes its entries places with maps.',
+  'create_entry_type',
+  'Adds an entry type (a kind of entry, e.g. Faction, Spell, Ship) with its fields. layout "document" is for long-form lore; is_location makes its entries places with maps.',
   {
     universe: Uni,
     name: z.string(),
@@ -439,19 +452,19 @@ tool(
     const u = await universe(ref)
     await beforeChange(u)
     const ctx = await context(u)
-    if (ctx.traits.some((t) => norm1(t.name) === norm1(name))) throw new UserError(`A template "${name}" already exists; use add_fields to extend it.`)
+    if (ctx.traits.some((t) => norm1(t.name) === norm1(name))) throw new UserError(`An entry type "${name}" already exists; use add_fields to extend it.`)
     const t = await store.createTrait(u.id, name)
     await store.updateTrait(t.id, { ...(description ? { description } : {}), ...(icon ? { icon } : {}), ...(color ? { color } : {}), ...(layout ? { layout } : {}), ...(is_location !== undefined ? { isPlace: is_location } : {}) })
     if (fields?.length) await addFields(await context(u), t, fields)
-    return `Created template "${name}" with ${fields?.length ?? 0} field(s).`
+    return `Created entry type "${name}" with ${fields?.length ?? 0} field(s).`
   },
 )
 
 tool(
   'add_fields',
-  'Adds fields to an existing template.',
-  { universe: Uni, template: z.string(), fields: z.array(FieldSpec) },
-  async ({ universe: ref, template, fields }) => {
+  'Adds fields to an existing entry type.',
+  { universe: Uni, entry_type: z.string(), fields: z.array(FieldSpec) },
+  async ({ universe: ref, entry_type: template, fields }) => {
     const u = await universe(ref)
     await beforeChange(u)
     const ctx = await context(u)
@@ -465,9 +478,9 @@ tool(
 
 tool(
   'create_folder',
-  'Creates a folder (optionally inside another), optionally with a default template for new entries in it.',
-  { universe: Uni, name: z.string(), parent: z.string().optional().describe('Parent folder name or path'), default_template: z.string().optional() },
-  async ({ universe: ref, name, parent, default_template }) => {
+  'Creates a folder (optionally inside another), optionally with a default entry type for new entries in it.',
+  { universe: Uni, name: z.string(), parent: z.string().optional().describe('Parent folder name or path'), default_entry_type: z.string().optional() },
+  async ({ universe: ref, name, parent, default_entry_type: default_template }) => {
     const u = await universe(ref)
     await beforeChange(u)
     const ctx = await context(u)
@@ -479,7 +492,7 @@ tool(
 
 const EntrySpec = {
   name: z.string(),
-  template: z.string().optional().describe('Template name; omit for the folder default or none'),
+  entry_type: z.string().optional().describe('Entry type name; omit for the folder default or none'),
   folders: z.array(z.string()).optional().describe('Folder names or paths'),
   summary: z.string().optional().describe('One line'),
   tags: z.array(z.string()).optional(),
@@ -501,7 +514,7 @@ async function createEntries(u: Universe, list: EntryIn[]) {
   }
   for (const spec of list) {
     const folders = (spec.folders ?? []).map((f) => ctx.folder(f).id)
-    const templateId = spec.template ? ctx.template(spec.template).id : undefined
+    const templateId = spec.entry_type ? ctx.template(spec.entry_type).id : undefined
     const e = await store.createEntry(u.id, folders, spec.name, templateId ?? (folders.length ? undefined : null))
     made.push({ spec, id: e.id })
   }
@@ -509,7 +522,7 @@ async function createEntries(u: Universe, list: EntryIn[]) {
   for (const { spec, id } of made) {
     const e = (await store.getEntry(id))!
     const t = e.templateId ? ctx.traitById.get(e.templateId) : undefined
-    if (spec.fields && Object.keys(spec.fields).length && !t) throw new UserError(`"${spec.name}" has fields but no template.`)
+    if (spec.fields && Object.keys(spec.fields).length && !t) throw new UserError(`"${spec.name}" has fields but no entry type.`)
     await store.updateEntry(id, {
       ...(spec.summary !== undefined ? { summary: spec.summary } : {}),
       ...(spec.tags ? { tags: spec.tags } : {}),
@@ -548,7 +561,7 @@ tool(
     universe: Uni,
     entry: z.string().describe('Entry name or id'),
     rename: z.string().optional(),
-    template: z.string().optional(),
+    entry_type: z.string().optional(),
     folders: z.array(z.string()).optional().describe('Replaces the folders'),
     summary: z.string().optional(),
     tags: z.array(z.string()).optional().describe('Replaces the tags'),
@@ -557,7 +570,7 @@ tool(
     append_description: z.string().optional(),
     image_path: z.string().optional(),
   },
-  async ({ universe: ref, entry, rename, template, folders, summary, tags, fields, description: md, append_description, image_path }) => {
+  async ({ universe: ref, entry, rename, entry_type: template, folders, summary, tags, fields, description: md, append_description, image_path }) => {
     const u = await universe(ref)
     await beforeChange(u)
     const ctx = await context(u)
@@ -565,7 +578,7 @@ tool(
     const notes: string[] = []
     const templateId = template ? ctx.template(template).id : e.templateId
     const t = templateId ? ctx.traitById.get(templateId) : undefined
-    if (fields && !t) throw new UserError(`"${e.name}" has no template, so it has no fields. Set one with template.`)
+    if (fields && !t) throw new UserError(`"${e.name}" has no entry type, so it has no fields. Set one with entry_type.`)
     let body: unknown
     if (md !== undefined) body = await description(ctx, md, notes)
     else if (append_description) {
@@ -643,6 +656,78 @@ tool(
     if (!e && !title) throw new UserError('Give an entry or a title.')
     await store.createEvent(u.id, { entryId: e?.id ?? null, title: e?.name ?? title!, text: text ?? '', image: null, color: color ?? '', start: ticks(ctx.cal, at), end: end ? ticks(ctx.cal, end) : null })
     return `Added "${e?.name ?? title}" at ${showDate(ctx.cal, ticks(ctx.cal, at))}.`
+  },
+)
+
+// ---- page templates ----
+
+const TemplateStyle = z.enum(['infobox', 'notice', 'block']).describe('infobox = a card beside the text; notice = a coloured banner; block = plain content')
+
+tool(
+  'list_templates',
+  "Lists the universe's page templates (reusable infoboxes, notices, blocks) with their {{Field}} names and design (Markdown). Place one in a description with {{Name|Field=value|…}} on its own line.",
+  { universe: Uni },
+  async ({ universe: ref }) => {
+    const u = await universe(ref)
+    const ctx = await context(u)
+    const tpls = await store.listPageTemplates(u.id)
+    if (!tpls.length) return 'No templates yet. Create one with create_template.'
+    const parts = []
+    for (const t of tpls) {
+      const uses = await store.countTemplateUses(t.id)
+      parts.push(
+        [
+          `## ${t.name} (${t.style}${t.color ? `, ${t.color}` : ''}) — used in ${uses} ${uses === 1 ? 'entry' : 'entries'}`,
+          t.description,
+          `fields: ${templateFields(t.body).join(', ') || 'none'}`,
+          `use: {{${t.name}${templateFields(t.body).map((f) => `|${f}=…`).join('')}}}`,
+          'design:',
+          docToMarkdown(t.body, (id) => ctx.byId.get(id)?.name ?? null) || '(empty)',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      )
+    }
+    return parts.join('\n\n---\n\n')
+  },
+)
+
+tool(
+  'create_template',
+  'Creates a page template (like a Fandom template): a reusable infobox, notice or block. Write the design in Markdown with {{Field name}} wherever each page fills in its own value (an infobox is usually a heading plus a | Field | {{Field}} | table). Then place it in entries with {{Name|Field=value}}.',
+  { universe: Uni, name: z.string(), style: TemplateStyle, design: z.string().describe('Markdown with {{Field}} placeholders'), description: z.string().optional(), color: z.string().optional().describe('Hex colour like #22c55e') },
+  async ({ universe: ref, name, style, design, description: about, color }) => {
+    const u = await universe(ref)
+    await beforeChange(u)
+    const ctx = await context(u)
+    if ((await store.listPageTemplates(u.id)).some((t) => norm1(t.name) === norm1(name))) throw new UserError(`A template "${name}" already exists; use update_template.`)
+    const notes: string[] = []
+    const body = await description(ctx, design, notes)
+    const t = await store.createPageTemplate(u.id, name, style, body as never)
+    if (about || color) await store.updatePageTemplate(t.id, { ...(about ? { description: about } : {}), ...(color ? { color } : {}) })
+    return [`Created template "${name}" with fields: ${templateFields(body).join(', ') || 'none'}. Place it with {{${name}|…}}.`, ...notes].join('\n')
+  },
+)
+
+tool(
+  'update_template',
+  'Changes a page template. A new design updates every entry using it (each keeps its own values).',
+  { universe: Uni, template: z.string().describe('Template name or id'), rename: z.string().optional(), style: TemplateStyle.optional(), design: z.string().optional(), description: z.string().optional(), color: z.string().optional() },
+  async ({ universe: ref, template, rename, style, design, description: about, color }) => {
+    const u = await universe(ref)
+    await beforeChange(u)
+    const ctx = await context(u)
+    const t = (await store.listPageTemplates(u.id)).find((x) => x.id === template || norm1(x.name) === norm1(template))
+    if (!t) throw new UserError(`No template "${template}".`)
+    const notes: string[] = []
+    await store.updatePageTemplate(t.id, {
+      ...(rename ? { name: rename } : {}),
+      ...(style ? { style } : {}),
+      ...(about !== undefined ? { description: about } : {}),
+      ...(color ? { color } : {}),
+      ...(design !== undefined ? { body: (await description(ctx, design, notes)) as never } : {}),
+    })
+    return [`Updated template "${rename ?? t.name}".`, ...notes].join('\n')
   },
 )
 

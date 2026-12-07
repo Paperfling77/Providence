@@ -47,10 +47,13 @@ generate universes, e.g. "read this lore document and build the universe from it
 - Before its first change to a universe in a session it saves a History snapshot named
   "Before AI changes", so anything can be rolled back from the History page.
 - Tools: list_universes, get_universe, list_entries, get_entry, export_universe_text,
-  create_universe, create_template, add_fields, create_folder, create_entry, create_entries,
-  update_entry, delete_entry, connect_entries, add_era, add_event, take_snapshot.
+  create_universe, create_entry_type, add_fields, create_folder, create_entry, create_entries,
+  update_entry, delete_entry, connect_entries, add_era, add_event, list_templates,
+  create_template, update_template, take_snapshot.
 - Descriptions are Markdown: `@[Entry Name]` links an entry, `[text](@Entry Name)` links with your
   own wording, `![caption](C:\path\picture.png)` adds a picture from a file.
+  Tables (`| a | b |`), `~~strike~~`, `==highlight==`, ```` ```chart {json}``` ```` blocks, and
+  `{{Template Name|Field=value}}` on its own line (places a page template) work too.
 - Code: `src/mcp/tools.ts` (the tools, run inside the app), `src/mcp/bridge.ts` + `src-tauri/src/lib.rs`
   (the bridge), `mcp/server.ts` (the forwarding MCP server), `src/mcp/markdown.ts` (Markdown ↔ descriptions). The launcher
   rebuilds it when the code changes; `npm run mcp:build` type-checks and builds it by hand.

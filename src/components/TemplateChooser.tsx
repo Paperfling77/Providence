@@ -24,7 +24,7 @@ export default function TemplateChooser({ folderId, onPick, onClose }: { folderI
   }, [entries, categories, folderId])
 
   const f = q.toLowerCase()
-  const options = [...traits.map((t) => ({ id: t.id as string | null, name: t.name, icon: t.icon, color: t.color, description: t.description })), { id: null, name: 'No template', icon: 'file', color: '', description: 'Just a page with a description.' }].filter(
+  const options = [...traits.map((t) => ({ id: t.id as string | null, name: t.name, icon: t.icon, color: t.color, description: t.description })), { id: null, name: 'No entry type', icon: 'file', color: '', description: 'Just a page with a description.' }].filter(
     (o) => !f || o.name.toLowerCase().includes(f),
   )
   // The template used most in this folder goes first (and is selected).
@@ -33,13 +33,13 @@ export default function TemplateChooser({ folderId, onPick, onClose }: { folderI
 
   return (
     <Modal title={folderId ? `New entry in ${categoryById.get(folderId)?.name}` : 'New entry'} onClose={onClose}>
-      <p className="-mt-2 mb-3 text-sm text-muted">Choose a template. It decides the entry's fields, icon and colour.</p>
+      <p className="-mt-2 mb-3 text-sm text-muted">Choose an entry type. It decides the entry's fields, icon and colour.</p>
       <div className="relative">
         <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-faint" />
         <input
           autoFocus
           className="input !pl-8"
-          placeholder="Search templates"
+          placeholder="Search entry types"
           value={q}
           onChange={(e) => (setQ(e.target.value), setSel(0))}
           onKeyDown={(e) => {

@@ -1,10 +1,15 @@
+import Highlight from '@tiptap/extension-highlight'
 import Image from '@tiptap/extension-image'
+import { TableKit } from '@tiptap/extension-table'
+import TextAlign from '@tiptap/extension-text-align'
+import { Chart } from './editor/Chart'
+import { TemplatePicker, TemplateUse } from './editor/TemplateUse'
 import Mention from '@tiptap/extension-mention'
 import Placeholder from '@tiptap/extension-placeholder'
 import { EditorContent, ReactRenderer, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
-import { Bold, BookmarkPlus, Heading2, Search, Heading3, ImagePlus, Italic, List, ListOrdered, Quote, type LucideIcon } from 'lucide-react'
+import { AlignCenter, AlignLeft, AlignRight, Bold, BookmarkPlus, ChartColumn, Heading2, Heading3, Highlighter, ImagePlus, Italic, LayoutTemplate, List, ListOrdered, Minus, Quote, Search, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, type LucideIcon } from 'lucide-react'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { EntrySummary, RichDoc } from '../data'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -15,6 +20,7 @@ import { EntryLink } from './entryLink'
 import { ProperNounSpellcheck } from './properNounSpellcheck'
 import { openExternal } from '../updates'
 import { db } from '../data'
+import { resolveAsset } from './editor/assets'
 import EntryHoverCard from './EntryHoverCard'
 import { EntryAvatar, Modal, readImage } from './ui'
 
@@ -36,24 +42,6 @@ async function insertImages(editor: Editor, files: File[], pos?: number) {
   }
 }
 
-/** Looks up an asset's picture (waiting a while if it hasn't synced to this device yet). */
-const assetCache = new Map<string, Promise<string | null>>()
-function resolveAsset(id: string): Promise<string | null> {
-  let p = assetCache.get(id)
-  if (!p) {
-    p = (async () => {
-      for (let i = 0; i < 90; i++) {
-        const d = await db().getAsset(id)
-        if (d) return d
-        await new Promise((r) => setTimeout(r, 2000))
-      }
-      return null
-    })()
-    p.then((d) => d ?? assetCache.delete(id))
-    assetCache.set(id, p)
-  }
-  return p
-}
 
 /** Images whose src may be "asset:<id>" (stored separately) or an ordinary URL / data URL. */
 const AssetImage = Image.extend({
@@ -156,7 +144,7 @@ export function wordAtCursor(editor: Editor): { from: number; to: number } | nul
   return { from: start + a, to: start + b }
 }
 
-function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+function Toolbar({ editor, onLink, onChart, onTemplate }: { editor: Editor; onLink: () => void; onChart?: () => void; onTemplate?: () => void }) {
   // Buttons act on pointer-down (so the text keeps its selection). One that can't apply where the
   // cursor is shows as disabled with the reason, instead of seeming to ignore the click.
   const btn = (I: LucideIcon, title: string, active: boolean, run: () => void, blocked?: string) => (
@@ -173,47 +161,90 @@ function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
       <I className="size-4" />
     </button>
   )
+  const sep = <span className="mx-1 w-px self-stretch bg-line" />
   const c = () => editor.chain().focus()
-  /** Bold / italic: with nothing selected, apply to the word under the cursor (cursor stays put). */
-  const markOnWord = (mark: 'bold' | 'italic') => {
+  /** Text styles: with nothing selected, apply to the word under the cursor (cursor stays put). */
+  const markOnWord = (mark: 'bold' | 'italic' | 'underline' | 'strike' | 'highlight') => {
     const w = wordAtCursor(editor)
     const pos = editor.state.selection.from
     if (!w) return c().toggleMark(mark).run() // empty spot: applies to what you type next
     c().setTextSelection(w).toggleMark(mark).setTextSelection(pos).run()
   }
   const inList = editor.isActive('bulletList') || editor.isActive('orderedList')
+  const inTable = editor.isActive('table')
+  const align = (a: 'left' | 'center' | 'right') => editor.isActive({ textAlign: a })
+  const tbtn = (label: string, title: string, run: () => void, danger = false) => (
+    <button
+      type="button"
+      title={title}
+      onMouseDown={(e) => (e.preventDefault(), run())}
+      className={`rounded-md px-2 py-1 text-xs ${danger ? 'text-faint hover:bg-hover hover:text-danger' : 'text-muted hover:bg-hover hover:text-ink'}`}
+    >
+      {label}
+    </button>
+  )
   return (
     // Sticks under the entry's top bar while you scroll through a long description.
-    <div className="editor-toolbar sticky z-20 mb-2 flex gap-0.5 border-b border-line bg-surface pb-2">
-      {btn(Bold, 'Bold (Ctrl+B)', editor.isActive('bold'), () => markOnWord('bold'))}
-      {btn(Italic, 'Italic (Ctrl+I)', editor.isActive('italic'), () => markOnWord('italic'))}
-      {btn(Heading2, 'Heading', editor.isActive('heading', { level: 2 }), () => c().toggleHeading({ level: 2 }).run())}
-      {btn(Heading3, 'Subheading', editor.isActive('heading', { level: 3 }), () => c().toggleHeading({ level: 3 }).run())}
-      {btn(List, 'Bullet list', editor.isActive('bulletList'), () => c().toggleBulletList().run())}
-      {btn(ListOrdered, 'Numbered list', editor.isActive('orderedList'), () => c().toggleOrderedList().run())}
-      {btn(
-        Quote,
-        'Quote',
-        editor.isActive('blockquote'),
-        () => c().toggleBlockquote().run(),
-        !editor.isActive('blockquote') && !editor.can().toggleBlockquote() ? (inList ? "Quote: can't quote inside a list (turn the list off first)" : "Quote: not available here") : undefined,
+    <div className="editor-toolbar sticky z-20 mb-2 border-b border-line bg-surface pb-2">
+      <div className="flex flex-wrap items-center gap-0.5">
+        {btn(Bold, 'Bold (Ctrl+B)', editor.isActive('bold'), () => markOnWord('bold'))}
+        {btn(Italic, 'Italic (Ctrl+I)', editor.isActive('italic'), () => markOnWord('italic'))}
+        {btn(UnderlineIcon, 'Underline (Ctrl+U)', editor.isActive('underline'), () => markOnWord('underline'))}
+        {btn(Strikethrough, 'Strikethrough', editor.isActive('strike'), () => markOnWord('strike'))}
+        {btn(Highlighter, 'Highlight', editor.isActive('highlight'), () => markOnWord('highlight'))}
+        {sep}
+        {btn(Heading2, 'Heading', editor.isActive('heading', { level: 2 }), () => c().toggleHeading({ level: 2 }).run())}
+        {btn(Heading3, 'Subheading', editor.isActive('heading', { level: 3 }), () => c().toggleHeading({ level: 3 }).run())}
+        {btn(List, 'Bullet list', editor.isActive('bulletList'), () => c().toggleBulletList().run())}
+        {btn(ListOrdered, 'Numbered list', editor.isActive('orderedList'), () => c().toggleOrderedList().run())}
+        {btn(
+          Quote,
+          'Quote',
+          editor.isActive('blockquote'),
+          () => c().toggleBlockquote().run(),
+          !editor.isActive('blockquote') && !editor.can().toggleBlockquote() ? (inList ? "Quote: can't quote inside a list (turn the list off first)" : 'Quote: not available here') : undefined,
+        )}
+        {btn(Minus, 'Horizontal line', false, () => c().setHorizontalRule().run())}
+        {sep}
+        {btn(AlignLeft, 'Align left', align('left'), () => c().setTextAlign('left').run())}
+        {btn(AlignCenter, 'Centre', align('center'), () => c().setTextAlign('center').run())}
+        {btn(AlignRight, 'Align right', align('right'), () => c().setTextAlign('right').run())}
+        {sep}
+        {btn(TableIcon, 'Insert a table', inTable, () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), inTable ? "You're already in a table" : undefined)}
+        {onChart && btn(ChartColumn, 'Insert a chart', false, onChart)}
+        {onTemplate && btn(LayoutTemplate, 'Insert a template', false, onTemplate)}
+        {btn(ImagePlus, 'Insert an image (or paste / drop one into the text)', false, () => {
+          const input = document.createElement('input')
+          input.type = 'file'
+          input.accept = 'image/*'
+          input.multiple = true
+          input.onchange = () => input.files && insertImages(editor, [...input.files])
+          input.click()
+        })}
+        {btn(
+          BookmarkPlus,
+          editor.isActive('entryLink') ? 'Remove entry link' : 'Link the selected text (or the word at the cursor) to an entry (Ctrl+Shift+L)',
+          editor.isActive('entryLink'),
+          () => (editor.isActive('entryLink') ? c().unsetEntryLink().run() : onLink()),
+        )}
+        <span className="ml-auto hidden self-center text-xs whitespace-nowrap text-faint 2xl:block">Select text to link it · @ to mention</span>
+      </div>
+      {inTable && (
+        // Table controls, while the cursor is in a table.
+        <div className="mt-1 flex flex-wrap items-center gap-0.5 border-t border-line pt-1">
+          <span className="mr-1 text-xs font-medium text-faint">Table</span>
+          {tbtn('+ Row above', 'Add a row above', () => c().addRowBefore().run())}
+          {tbtn('+ Row below', 'Add a row below', () => c().addRowAfter().run())}
+          {tbtn('+ Column left', 'Add a column to the left', () => c().addColumnBefore().run())}
+          {tbtn('+ Column right', 'Add a column to the right', () => c().addColumnAfter().run())}
+          {tbtn('Header row', 'Turn the header row on or off', () => c().toggleHeaderRow().run())}
+          {tbtn('Merge / split', 'Merge the selected cells, or split a merged cell', () => c().mergeOrSplit().run())}
+          <span className="mx-1 w-px self-stretch bg-line" />
+          {tbtn('− Row', 'Delete this row', () => c().deleteRow().run(), true)}
+          {tbtn('− Column', 'Delete this column', () => c().deleteColumn().run(), true)}
+          {tbtn('Delete table', 'Delete the whole table', () => c().deleteTable().run(), true)}
+        </div>
       )}
-      <span className="mx-1 w-px self-stretch bg-line" />
-      {btn(ImagePlus, 'Insert an image (or paste / drop one into the text)', false, () => {
-        const input = document.createElement('input')
-        input.type = 'file'
-        input.accept = 'image/*'
-        input.multiple = true
-        input.onchange = () => input.files && insertImages(editor, [...input.files])
-        input.click()
-      })}
-      {btn(
-        BookmarkPlus,
-        editor.isActive('entryLink') ? 'Remove entry link' : 'Link the selected text (or the word at the cursor) to an entry (Ctrl+Shift+L)',
-        editor.isActive('entryLink'),
-        () => (editor.isActive('entryLink') ? c().unsetEntryLink().run() : onLink()),
-      )}
-      <span className="ml-auto hidden self-center text-xs whitespace-nowrap text-faint xl:block">Select text to link it · @ to mention</span>
     </div>
   )
 }
@@ -230,6 +261,8 @@ export default function RichEditor({
   collab,
   editable = true,
   universeId,
+  allowTemplates = true,
+  placeholder,
 }: {
   content: RichDoc | null
   onChange: (doc: RichDoc) => void
@@ -241,11 +274,15 @@ export default function RichEditor({
   editable?: boolean
   /** Where images added to the text are stored. */
   universeId?: string
+  /** Whether templates can be inserted (not inside a template's own design). */
+  allowTemplates?: boolean
+  placeholder?: string
 }) {
   const candRef = useRef(candidates)
   candRef.current = candidates
   const [, force] = useState(0)
   const [linking, setLinking] = useState(false)
+  const [pickingTemplate, setPickingTemplate] = useState(false)
   // Preview card for the linked entry the mouse is resting on.
   const [hover, setHover] = useState<{ id: string; rect: DOMRect } | null>(null)
   const hoverTimer = useRef<number | undefined>(undefined)
@@ -280,10 +317,15 @@ export default function RichEditor({
         : []),
       ProperNounSpellcheck,
       AssetImage.configure({ allowBase64: true }),
+      Highlight,
+      TextAlign.configure({ types: ['heading', 'paragraph'] }),
+      TableKit.configure({ table: { resizable: false } }),
+      Chart,
+      TemplateUse,
       EntryLink.extend({
         addKeyboardShortcuts: () => ({ 'Mod-Shift-l': () => (linkerRef.current(), true) }),
       }),
-      Placeholder.configure({ placeholder: 'Write about this entry… Type @ to mention another entry.' }),
+      Placeholder.configure({ placeholder: placeholder ?? 'Write about this entry… Type @ to mention another entry.' }),
       Mention.configure({
         HTMLAttributes: { class: 'mention' },
         renderText: ({ node }) => `@${node.attrs.label}`,
@@ -425,7 +467,23 @@ export default function RichEditor({
         if (id) onOpenMention(id)
       }}
     >
-      {editable && <Toolbar editor={editor} onLink={openLinker} />}
+      {editable && (
+        <Toolbar
+          editor={editor}
+          onLink={openLinker}
+          onChart={() => editor.chain().focus().insertContent({ type: 'chart', attrs: { fresh: true } }).run()}
+          onTemplate={allowTemplates ? () => setPickingTemplate(true) : undefined}
+        />
+      )}
+      {pickingTemplate && (
+        <TemplatePicker
+          onPick={(t) => {
+            setPickingTemplate(false)
+            editor.chain().focus().insertContent({ type: 'templateUse', attrs: { templateId: t.id, values: {}, fresh: true } }).run()
+          }}
+          onClose={() => setPickingTemplate(false)}
+        />
+      )}
       <EditorContent editor={editor} />
       {hover && (
         <EntryHoverCard

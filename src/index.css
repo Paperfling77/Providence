@@ -216,6 +216,91 @@ body {
     padding-inline: 0;
     background: var(--app);
   }
+  /* Tables in descriptions. */
+  :is(.ProseMirror, .rich-view) table {
+    margin: 0.75rem 0;
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    overflow: hidden;
+  }
+  :is(.ProseMirror, .rich-view) :is(td, th) {
+    position: relative;
+    border: 1px solid var(--line-strong);
+    padding: 0.35rem 0.6rem;
+    vertical-align: top;
+  }
+  :is(.ProseMirror, .rich-view) th {
+    background: var(--sunken);
+    font-weight: 600;
+    text-align: left;
+  }
+  :is(.ProseMirror, .rich-view) :is(td, th) > p {
+    margin: 0;
+  }
+  .ProseMirror .selectedCell::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    pointer-events: none;
+  }
+  :is(.ProseMirror, .rich-view) mark {
+    border-radius: 0.2rem;
+    background: color-mix(in srgb, #facc15 45%, transparent);
+    color: inherit;
+    padding: 0 0.1rem;
+  }
+  .ProseMirror hr {
+    margin: 1.25rem 0;
+    border: 0;
+    border-top: 1px solid var(--line-strong);
+  }
+  .ProseMirror hr.ProseMirror-selectednode {
+    border-top-color: var(--accent);
+  }
+  /* Page templates. Infoboxes sit to the right of the text, like on a wiki. */
+  .rich-view > * + * {
+    margin-top: 0.5rem;
+  }
+  .rich-view img {
+    max-width: 100%;
+    border-radius: 0.5rem;
+  }
+  .prose-editor {
+    container-type: inline-size;
+  }
+  .ProseMirror .template-use-infobox {
+    float: right;
+    clear: right;
+    width: 18rem;
+    margin: 0 0 1rem 1.25rem;
+  }
+  /* Narrow description: the infobox goes full width above the text instead of squeezing it. */
+  @container (max-width: 36rem) {
+    .ProseMirror .template-use-infobox {
+      float: none;
+      width: auto;
+      margin: 0.5rem 0 1rem;
+    }
+  }
+  .template-infobox :is(td, th) {
+    overflow-wrap: anywhere;
+  }
+  .template-infobox table {
+    table-layout: auto;
+    width: 100%;
+    margin: 0.25rem 0;
+  }
+  .template-infobox :is(td, th) {
+    border-left: 0;
+    border-right: 0;
+  }
+  .ProseMirror::after {
+    content: '';
+    display: block;
+    clear: both;
+  }
   .mention {
     @apply cursor-pointer rounded bg-accent-soft px-1 py-0.5 font-medium text-accent-ink hover:underline;
   }

@@ -497,9 +497,9 @@ export default function Web() {
           <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-faint" />
           <input className="input !py-1.5 !pl-8" placeholder="Find in web" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <div className="label">Templates</div>
+        <div className="label">Entry types</div>
         <div className="mb-3 space-y-0.5">
-          {[...traits.map((t) => ({ id: t.id, name: t.name, icon: t.icon, color: colorOf(t.id) })), { id: 'none', name: 'No template', icon: 'file', color: 'var(--faint)' }]
+          {[...traits.map((t) => ({ id: t.id, name: t.name, icon: t.icon, color: colorOf(t.id) })), { id: 'none', name: 'No entry type', icon: 'file', color: 'var(--faint)' }]
             .filter((t) => counts.get(t.id))
             .map((t) => {
               const on = !hiddenTypes.has(t.id)

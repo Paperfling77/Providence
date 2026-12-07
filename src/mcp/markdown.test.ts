@@ -52,4 +52,33 @@ describe('markdown ↔ description', () => {
     const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'mention', attrs: { id: 'id-ana', label: 'Old name' } }] }] }
     expect(docToMarkdown(doc, nameOf)).toBe('@[Ana]')
   })
+
+  it('round-trips tables, charts, templates, strikethrough and highlight', () => {
+    const tpl = (name: string) => (name.toLowerCase() === 'infobox' ? 'tpl-1' : null)
+    const unknown = new Set<string>()
+    const md = [
+      '{{Infobox|Name=Ana|Leader=@[Varn]}}',
+      '| Stat | Value |',
+      '| --- | --- |',
+      '| Strength | **12** |',
+      '| Speed | 7 |',
+      '```chart',
+      '{"kind":"pie","title":"Factions","rows":[{"label":"A","value":2},{"label":"B","value":3}]}',
+      '```',
+      'Some ~~old~~ and ==important== text.',
+      '{{Nope|x=1}}',
+    ].join('\n')
+    const doc = markdownToDoc(md, resolve, new Set(), tpl, unknown)
+    expect(doc.content[0]).toMatchObject({ type: 'templateUse', attrs: { templateId: 'tpl-1', values: { Name: 'Ana', Leader: '@[Varn]' } } })
+    expect(doc.content[1].type).toBe('table')
+    expect(doc.content[1].content).toHaveLength(3)
+    expect(doc.content[2]).toMatchObject({ type: 'chart', attrs: { kind: 'pie', title: 'Factions' } })
+    expect([...unknown]).toEqual(['Nope'])
+    const back = docToMarkdown(doc, nameOf, (id) => (id === 'tpl-1' ? 'Infobox' : null))
+    expect(back).toContain('{{Infobox|Name=Ana|Leader=@[Varn]}}')
+    expect(back).toContain('| Stat | Value |\n| --- | --- |\n| Strength | **12** |')
+    expect(back).toContain('```chart')
+    expect(back).toContain('~~old~~')
+    expect(back).toContain('==important==')
+  })
 })

@@ -25,16 +25,16 @@ export default function TraitPanel({ entry, save }: { entry: Entry; save: Save }
         <span className="text-accent" style={t?.color ? { color: t.color } : undefined}>
           <Icon name={t?.icon ?? 'layout-template'} className="size-4 shrink-0" />
         </span>
-        <label className="relative flex min-w-0 items-center gap-1 rounded-md px-1 hover:bg-hover" title="Change this entry's template">
-          <span className="truncate text-sm font-semibold">{t ? t.name : 'Choose template'}</span>
+        <label className="relative flex min-w-0 items-center gap-1 rounded-md px-1 hover:bg-hover" title="Change this entry's type">
+          <span className="truncate text-sm font-semibold">{t ? t.name : 'Choose entry type'}</span>
           <ChevronDown className="size-3.5 shrink-0 text-faint" />
           <select
             className="absolute inset-0 cursor-pointer opacity-0"
             value={entry.templateId ?? ''}
             onChange={(e) => save({ templateId: e.target.value || null })}
-            aria-label="Template"
+            aria-label="Entry type"
           >
-            <option value="">No template</option>
+            <option value="">No entry type</option>
             {traits.map((x) => (
               <option key={x.id} value={x.id}>{x.name}</option>
             ))}
@@ -42,7 +42,7 @@ export default function TraitPanel({ entry, save }: { entry: Entry; save: Save }
         </label>
         {t && <span className="truncate text-xs text-faint">{sameType} {sameType === 1 ? 'entry' : 'entries'}</span>}
         {t && (
-          <Link to={`/u/${universe.id}/templates?card=${t.id}`} className="btn-ghost ml-auto !p-1 opacity-60 hover:opacity-100" title={`Edit the ${t.name} template (changes every ${t.name})`}>
+          <Link to={`/u/${universe.id}/types?card=${t.id}`} className="btn-ghost ml-auto !p-1 opacity-60 hover:opacity-100" title={`Edit the ${t.name} entry type (changes every ${t.name})`}>
             <Settings2 className="size-3.5" />
           </Link>
         )}
@@ -55,12 +55,12 @@ export default function TraitPanel({ entry, save }: { entry: Entry; save: Save }
           {!t.fields.length && (
             <p className="text-xs text-faint">
               {t.name} has no fields yet.{' '}
-              <Link to={`/u/${universe.id}/templates?card=${t.id}`} className="text-accent-ink hover:underline">Add some</Link>
+              <Link to={`/u/${universe.id}/types?card=${t.id}`} className="text-accent-ink hover:underline">Add some</Link>
             </p>
           )}
         </div>
       ) : (
-        <p className="px-1 text-xs text-faint">Pick a template to give this entry its fields. Values you've entered before are kept.</p>
+        <p className="px-1 text-xs text-faint">Pick an entry type to give this entry its fields. Values you've entered before are kept.</p>
       )}
     </section>
   )

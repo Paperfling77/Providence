@@ -3,6 +3,15 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.14
+
+- "Templates" (the kinds of entries, like Character or Location) are now called Entry Types.
+- New Templates, like on a wiki: design an infobox, notice or block once, with {{Field}} spots, and insert it into any entry. Each page fills in its own values, and changing the template updates every page that uses it. Infoboxes sit beside the text.
+- More formatting in descriptions: underline, strikethrough, highlight, horizontal lines and text alignment.
+- Tables: insert one, then add or remove rows and columns, merge cells and toggle the header row.
+- Charts: bar, line or pie charts from your own labels and values.
+- The AI assistant tools understand all of this: entry types, templates ({{Name|Field=value}}), tables, charts, strikethrough and highlight.
+
 ## 0.1.13
 
 - Back returns you to where you were: if you scroll down a long entry, open a linked entry, then go Back (button, Alt+← or the mouse's back button), you're back at the same spot.

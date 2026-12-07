@@ -41,7 +41,7 @@ export default function EntryHistory({ entry, onClose, onRestored }: { entry: En
     if (JSON.stringify(old.tags) !== JSON.stringify(entry.tags)) c.push('tags')
     if (old.image !== entry.image) c.push('image')
     if (JSON.stringify(old.gallery) !== JSON.stringify(entry.gallery)) c.push('gallery')
-    if (old.templateId !== entry.templateId) c.push('template')
+    if (old.templateId !== entry.templateId) c.push('entry type')
     if ([...old.categoryIds].sort().join() !== [...entry.categoryIds].sort().join()) c.push('folders')
     return c
   }
@@ -90,7 +90,7 @@ export default function EntryHistory({ entry, onClose, onRestored }: { entry: En
                   <div className="truncate text-lg font-semibold">{sel.entry.name}</div>
                   {sel.entry.summary && <div className="text-sm text-muted">{sel.entry.summary}</div>}
                   <div className="mt-0.5 text-xs text-faint">
-                    {sel.entry.templateId ? (traitById.get(sel.entry.templateId)?.name ?? 'Template') : 'No template'}
+                    {sel.entry.templateId ? (traitById.get(sel.entry.templateId)?.name ?? 'Entry type') : 'No entry type'}
                     {sel.entry.categoryIds.length > 0 && ` · in ${sel.entry.categoryIds.map((c) => categoryById.get(c)?.name ?? 'a deleted folder').join(', ')}`}
                     {sel.entry.gallery.length > 0 && ` · ${sel.entry.gallery.length} gallery images`}
                   </div>

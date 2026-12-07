@@ -14,7 +14,7 @@ function usePageName() {
     const c = /^\/c\/([^/]+)/.exec(rest)
     if (c) return c[1] === 'none' ? 'Unfiled' : (categoryById.get(c[1])?.name ?? 'folder')
     if (rest.startsWith('/map')) return 'World Map'
-    const named: Record<string, string> = { '': 'Overview', '/web': 'Web', '/timeline': 'Timeline', '/templates': 'Templates', '/history': 'History' }
+    const named: Record<string, string> = { '': 'Overview', '/web': 'Web', '/timeline': 'Timeline', '/types': 'Entry Types', '/templates': 'Templates', '/history': 'History' }
     return named[rest] ?? 'previous page'
   }
 }

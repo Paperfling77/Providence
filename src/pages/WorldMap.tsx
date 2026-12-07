@@ -331,7 +331,7 @@ export default function WorldMap() {
               <div className="mb-2 flex items-center gap-2">
                 <span className="label !mb-0">Sort by</span>
                 <select className="input flex-1 !py-1 text-xs" value={mode} onChange={(e) => setGroupBy(e.target.value)}>
-                  <option value="template">Template</option>
+                  <option value="template">Entry type</option>
                   {groupFields.map(({ f, t }) => (
                     <option key={f.id} value={f.id}>
                       {f.name}

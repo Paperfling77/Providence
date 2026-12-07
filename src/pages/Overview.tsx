@@ -77,7 +77,7 @@ export default function Overview() {
           const n = entries.filter((e) => e.templateId === t.id).length
           return (
             <div key={t.id} className="card flex items-center gap-4 p-4">
-              <Link to={`/u/${universe.id}/templates?card=${t.id}`} className="flex flex-1 items-center gap-4" title={`Edit the ${t.name} template`}>
+              <Link to={`/u/${universe.id}/types?card=${t.id}`} className="flex flex-1 items-center gap-4" title={`Edit the ${t.name} entry type`}>
                 <div className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent-ink" style={tint(t.color)}>
                   <Icon name={t.icon} className="size-5" />
                 </div>
@@ -112,12 +112,12 @@ export default function Overview() {
         <div className="card edit-only max-w-xl p-5">
           <h3 className="font-semibold">An empty universe</h3>
           <p className="mt-1 text-sm text-muted">
-            Start with templates (the kinds of things in your world, like Character or Faction, with their fields), make folders in the sidebar to
+            Start with entry types (the kinds of things in your world, like Character or Faction, with their fields), make folders in the sidebar to
             organise, or just write a first entry.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Link to={`/u/${universe.id}/templates`} className="btn-primary">
-              <LayoutTemplate className="size-4" /> Set up templates
+            <Link to={`/u/${universe.id}/types`} className="btn-primary">
+              <LayoutTemplate className="size-4" /> Set up entry types
             </Link>
             <button className="btn-secondary" onClick={() => newEntry(null)}>
               <Plus className="size-4" /> New entry

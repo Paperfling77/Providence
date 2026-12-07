@@ -207,8 +207,8 @@ function diff(then: UniverseExport, now: UniverseExport) {
   const sig = (t: string, d: UniverseExport) => JSON.stringify(d.tables[t] ?? [])
   const labels: Record<string, string> = {
     links: 'connections',
-    traits: 'templates',
-    field_defs: 'template fields',
+    traits: 'entry types',
+    field_defs: 'entry type fields',
     categories: 'folders',
     eras: 'eras',
     timeline_events: 'timeline events',

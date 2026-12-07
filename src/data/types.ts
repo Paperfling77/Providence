@@ -60,6 +60,26 @@ export interface Trait {
 export type TemplateLayout = 'standard' | 'document'
 
 /**
+ * A page template (like a Fandom template): a reusable piece of content (infobox, notice, block)
+ * inserted into entries. `{{Field}}` placeholders in its body are filled in per entry, so the
+ * design lives here and every entry using it updates when it changes.
+ */
+export interface PageTemplate {
+  id: string
+  universeId: string
+  name: string
+  description: string
+  /** block = plain content; infobox = a card beside the text; notice = a coloured banner. */
+  style: PageTemplateStyle
+  color: string
+  body: RichDoc | null
+  sort: number
+  updatedAt: string
+}
+export type PageTemplateStyle = 'block' | 'infobox' | 'notice'
+export type PageTemplatePatch = Partial<Pick<PageTemplate, 'name' | 'description' | 'style' | 'color' | 'body' | 'sort'>>
+
+/**
  * A node in the universe's category tree. Top-level categories are the sidebar sections
  * (Characters, Items…); below them are subcategories (Weapon › Sword). Entries can be in several.
  * Entries placed in a category get its default traits (and its ancestors').
