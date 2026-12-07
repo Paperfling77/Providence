@@ -27,8 +27,13 @@ let userId: string | null = null
 let started = false
 let flushing = false
 let flushAgain = false
+let flushStarted = 0
 let timer: number | undefined
 const channels = new Map<string, RealtimeChannel>()
+/** Timings for "Copy diagnostics": the last upload, and how long others' changes took to arrive. */
+let lastUpload: { rows: number; ms: number; at: string } | null = null
+const arrivals: number[] = []
+
 /** Rows known to exist online (universe|table|key), so partial uploads needn't check again. */
 const onlineKeys = new Set<string>()
 const okey = (u: string, t: string, k: string) => `${u}|${t}|${k}`
@@ -231,11 +236,13 @@ function sendDirect(universeId: string, tbl: string, key: string, data: Row, at:
  */
 export async function flush() {
   if (!userId) return
-  if (flushing) {
+  // A round that has been running far too long is treated as stuck, so it can't block uploads.
+  if (flushing && performance.now() - flushStarted < 60_000) {
     flushAgain = true
     return
   }
   flushing = true
+  flushStarted = performance.now()
   const skipped: string[] = []
   const skip = async (c: Change, e: unknown) => {
     console.warn('[sync] skipped a change that could not be uploaded', c, e)
@@ -257,6 +264,8 @@ export async function flush() {
     const deletes: Change[] = []
     const level = await syncLevel()
     const partial = level >= 1
+    const started = performance.now()
+    const renamed: { id: string; name: string }[] = []
     for (const c of latest.values()) {
       try {
         const row = await readRow(c.tbl, c.key, c.universe_id)
@@ -280,7 +289,9 @@ export async function flush() {
           partial: data !== row,
           row: { universe_id: c.universe_id, tbl: c.tbl, key: c.key, data, updated_by: userId, updated_at: new Date().toISOString(), ...(level >= 2 ? { client_version: APP_VERSION } : {}) },
         })
-        if (c.tbl === 'universes') await supabase.from('pv_universes').update({ name: row.name }).eq('id', c.universe_id)
+        // The universe's online name only needs updating when it was renamed (every edit touches
+        // the universe row's "last edited" time; that alone mustn't cost an extra request).
+        if (c.tbl === 'universes' && (!before || before.name !== now.name)) renamed.push({ id: c.universe_id, name: String(row.name) })
       } catch (e) {
         await skip(c, e) // e.g. a row this device can't read
       }
@@ -308,6 +319,11 @@ export async function flush() {
       }
     }
 
+    // Send each change straight to the people who have the universe open at the same moment it
+    // goes to the server, so they see it right away (if the server refuses it, the next full
+    // download puts them back in step).
+    for (const u of ups) sendDirect(u.c.universe_id, u.c.tbl, u.c.key, u.row.data as Row, u.row.updated_at as string)
+
     // Upload in batches; if a batch is refused, send its rows one by one to find the bad ones.
     const byRow = new Map(ups.map((u) => [u.row, u]))
     for (const batch of sizedBatches(ups.map((u) => u.row))) {
@@ -318,7 +334,6 @@ export async function flush() {
           await setSynced(u.c.universe_id, u.c.tbl, u.c.key, u.hashes)
           await sentOk(u.c)
           onlineKeys.add(okey(u.c.universe_id, u.c.tbl, u.c.key))
-          sendDirect(u.c.universe_id, u.c.tbl, u.c.key, r.data as Row, r.updated_at as string)
         }
         continue
       }
@@ -330,7 +345,6 @@ export async function flush() {
           await setSynced(u.c.universe_id, u.c.tbl, u.c.key, u.hashes)
           await sentOk(u.c)
           onlineKeys.add(okey(u.c.universe_id, u.c.tbl, u.c.key))
-          sendDirect(u.c.universe_id, u.c.tbl, u.c.key, r.data as Row, r.updated_at as string)
         } else if (isTransient(one) || isOutdated(one)) throw one
         else await skip(u.c, one)
       }
@@ -345,6 +359,9 @@ export async function flush() {
         onlineKeys.delete(okey(d.universe_id, d.tbl, d.key))
       }
     }
+
+    for (const r of renamed) supabase.from('pv_universes').update({ name: r.name }).eq('id', r.id).then(() => {}, () => {})
+    if (ups.length) lastUpload = { rows: ups.length, ms: Math.round(performance.now() - started), at: new Date().toISOString() }
 
     // Everything in this round was either uploaded or skipped: clear it from the log.
     const maxSeq = changes[changes.length - 1].seq
@@ -554,6 +571,7 @@ export function subscribeUniverse(universeId: string) {
     .on('broadcast', { event: 'row' }, ({ payload }) => {
       const r = payload as { tbl: string; key: string; data: Row; at?: string; by: string | null }
       if (!r?.tbl || !r.key || !r.data || r.by === userId || isOlder(r.tbl, r.key, r.at)) return
+      if (r.at) arrivals.splice(0, Math.max(0, arrivals.length - 19), Date.now() - Date.parse(r.at))
       applyNow([{ universeId, tbl: r.tbl, key: r.key, data: r.data }])
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'pv_rows', filter: `universe_id=eq.${universeId}` }, (p) => {
@@ -666,6 +684,11 @@ export async function diagnostics(appVersion: string, official: boolean) {
     )
   }
   lines.push('')
+  lines.push(`Last upload: ${lastUpload ? `${lastUpload.rows} change(s) in ${lastUpload.ms} ms at ${lastUpload.at}` : 'none this session'}`)
+  if (arrivals.length) {
+    const sorted = [...arrivals].sort((a, b) => a - b)
+    lines.push(`Others' changes arrived after (ms, last ${sorted.length}; includes clock difference): median ${sorted[Math.floor(sorted.length / 2)]}, slowest ${sorted.at(-1)}`)
+  }
   lines.push(`Upload problem: ${uploadProblem ?? 'none'}`)
   if (skippedList.length) lines.push(`Skipped this session:\n  ${skippedList.join('\n  ')}`)
   return lines.join('\n')

@@ -3,6 +3,12 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.12
+
+- Fixed: shared universes could take up to a minute to upload or receive changes while Providence was behind other windows or minimised; Windows was slowing the app down in the background. Syncing now keeps full speed, and the live connection stays up.
+- Every save is quicker: no extra server request per edit, and changes reach others at the same moment they're uploaded.
+- Copy diagnostics now shows how long the last upload took and how quickly others' changes are arriving.
+
 ## 0.1.11
 
 - Much faster syncing in shared universes: changes go straight to everyone who has the universe open as soon as they're saved, instead of waiting for the database feed and a download. Uploads also start sooner and skip a check they no longer need.

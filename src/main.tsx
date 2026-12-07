@@ -7,6 +7,10 @@ import { startAssistantBridge } from './mcp/bridge'
 import './index.css'
 import './theme'
 
+// Keeps the page from being frozen while Providence is in the background, so shared universes keep
+// syncing (browser engines don't freeze a page that holds a lock).
+navigator.locks?.request('providence-keep-syncing', () => new Promise(() => {})).catch(() => {})
+
 const root = createRoot(document.getElementById('root')!)
 
 initStore()
