@@ -81,4 +81,17 @@ describe('markdown ↔ description', () => {
     expect(back).toContain('~~old~~')
     expect(back).toContain('==important==')
   })
+
+  it('describes galleries and sounds for the assistant', () => {
+    const doc = {
+      type: 'doc',
+      content: [
+        { type: 'gallery', attrs: { items: [{ src: 'asset:1', caption: 'The gate' }, { src: 'asset:2', caption: '' }] } },
+        { type: 'audio', attrs: { src: 'asset:3', name: 'Main theme' } },
+      ],
+    }
+    const md = docToMarkdown(doc, nameOf)
+    expect(md).toContain('[gallery: 2 pictures (The gate)]')
+    expect(md).toContain('[sound: Main theme]')
+  })
 })

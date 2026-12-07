@@ -1,15 +1,15 @@
 import Highlight from '@tiptap/extension-highlight'
-import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
 import TextAlign from '@tiptap/extension-text-align'
 import { Chart } from './editor/Chart'
+import { Audio, audioNodes, GalleryBlock, mediaUniverse, ResizableImage } from './editor/Media'
 import { TemplatePicker, TemplateUse } from './editor/TemplateUse'
 import Mention from '@tiptap/extension-mention'
 import Placeholder from '@tiptap/extension-placeholder'
 import { EditorContent, ReactRenderer, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
-import { AlignCenter, AlignLeft, AlignRight, Bold, BookmarkPlus, ChartColumn, Heading2, Heading3, Highlighter, ImagePlus, Italic, LayoutTemplate, List, ListOrdered, Minus, Quote, Search, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, type LucideIcon } from 'lucide-react'
+import { AlignCenter, AlignLeft, AlignRight, AudioLines, Bold, BookmarkPlus, ChartColumn, Heading2, Heading3, Highlighter, ImagePlus, Italic, LayoutTemplate, List, ListOrdered, Minus, Quote, Search, Strikethrough, Table as TableIcon, Underline as UnderlineIcon, type LucideIcon } from 'lucide-react'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { EntrySummary, RichDoc } from '../data'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -20,7 +20,6 @@ import { EntryLink } from './entryLink'
 import { ProperNounSpellcheck } from './properNounSpellcheck'
 import { openExternal } from '../updates'
 import { db } from '../data'
-import { resolveAsset } from './editor/assets'
 import EntryHoverCard from './EntryHoverCard'
 import { EntryAvatar, Modal, readImage } from './ui'
 
@@ -43,38 +42,6 @@ async function insertImages(editor: Editor, files: File[], pos?: number) {
 }
 
 
-/** Images whose src may be "asset:<id>" (stored separately) or an ordinary URL / data URL. */
-const AssetImage = Image.extend({
-  addNodeView() {
-    return ({ node }) => {
-      const img = document.createElement('img')
-      let cur = ''
-      const show = (src: string, alt: string | null) => {
-        if (alt) img.alt = alt
-        if (src === cur) return
-        cur = src
-        if (src.startsWith('asset:')) {
-          img.removeAttribute('src')
-          img.classList.add('asset-loading')
-          resolveAsset(src.slice(6)).then((d) => {
-            if (cur !== src) return
-            img.classList.remove('asset-loading')
-            if (d) img.src = d
-          })
-        } else img.src = src
-      }
-      show(node.attrs.src as string, node.attrs.alt as string | null)
-      return {
-        dom: img,
-        update: (n) => {
-          if (n.type !== node.type) return false
-          show(n.attrs.src as string, n.attrs.alt as string | null)
-          return true
-        },
-      }
-    }
-  },
-})
 
 type Item = { entry: EntrySummary; icon: string; kind: string }
 
@@ -145,6 +112,7 @@ export function wordAtCursor(editor: Editor): { from: number; to: number } | nul
 }
 
 function Toolbar({ editor, onLink, onChart, onTemplate }: { editor: Editor; onLink: () => void; onChart?: () => void; onTemplate?: () => void }) {
+  const universeId = editorUniverse.get(editor)
   // Buttons act on pointer-down (so the text keeps its selection). One that can't apply where the
   // cursor is shows as disabled with the reason, instead of seeming to ignore the click.
   const btn = (I: LucideIcon, title: string, active: boolean, run: () => void, blocked?: string) => (
@@ -221,6 +189,18 @@ function Toolbar({ editor, onLink, onChart, onTemplate }: { editor: Editor; onLi
           input.onchange = () => input.files && insertImages(editor, [...input.files])
           input.click()
         })}
+        {btn(AudioLines, 'Insert a sound (voice line, music, ambience; up to 10 MB)', false, () => {
+          const input = document.createElement('input')
+          input.type = 'file'
+          input.accept = 'audio/*'
+          input.multiple = true
+          input.onchange = async () => {
+            if (!input.files) return
+            const nodes = await audioNodes(universeId, [...input.files])
+            if (nodes.length) editor.chain().focus().insertContent(nodes).run()
+          }
+          input.click()
+        })}
         {btn(
           BookmarkPlus,
           editor.isActive('entryLink') ? 'Remove entry link' : 'Link the selected text (or the word at the cursor) to an entry (Ctrl+Shift+L)',
@@ -263,6 +243,7 @@ export default function RichEditor({
   universeId,
   allowTemplates = true,
   placeholder,
+  onReady,
 }: {
   content: RichDoc | null
   onChange: (doc: RichDoc) => void
@@ -276,6 +257,8 @@ export default function RichEditor({
   universeId?: string
   /** Whether templates can be inserted (not inside a template's own design). */
   allowTemplates?: boolean
+  /** Called with the editor once it exists (e.g. to insert content from outside). */
+  onReady?: (editor: Editor) => void
   placeholder?: string
 }) {
   const candRef = useRef(candidates)
@@ -316,7 +299,9 @@ export default function RichEditor({
         ? [Collaboration.configure({ document: collab.provider.doc }), CollaborationCaret.configure({ provider: collab.provider, user: collab.user })]
         : []),
       ProperNounSpellcheck,
-      AssetImage.configure({ allowBase64: true }),
+      ResizableImage,
+      Audio,
+      GalleryBlock,
       Highlight,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       TableKit.configure({ table: { resizable: false } }),
@@ -407,6 +392,7 @@ export default function RichEditor({
   const editorRef = useRef<Editor | null>(null)
   editorRef.current = editor
   if (editor && universeId) editorUniverse.set(editor, universeId)
+  if (universeId) mediaUniverse.id = universeId
 
   // Web addresses written before links were supported become links too (once the text has loaded).
   useEffect(() => {
@@ -429,6 +415,10 @@ export default function RichEditor({
   useEffect(() => {
     if (editor && editor.isEditable !== editable) editor.setEditable(editable)
   }, [editor, editable])
+  useEffect(() => {
+    if (editor) onReady?.(editor)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor])
 
   useEffect(() => {
     if (!editor || !collab?.seed || seeded.current) return
@@ -477,6 +467,10 @@ export default function RichEditor({
       )}
       {pickingTemplate && (
         <TemplatePicker
+          onGallery={() => {
+            setPickingTemplate(false)
+            editor.chain().focus().insertContent({ type: 'gallery', attrs: { items: [] } }).run()
+          }}
           onPick={(t) => {
             setPickingTemplate(false)
             editor.chain().focus().insertContent({ type: 'templateUse', attrs: { templateId: t.id, values: {}, fresh: true } }).run()

@@ -7,6 +7,8 @@ import { getRoomDoc, type RoomYProvider } from '../cloud/yjsProvider'
 import BackButton from '../components/BackButton'
 import CategorySelect from '../components/CategorySelect'
 import AudioClips from '../components/AudioClips'
+import { storeMedia } from '../components/editor/Media'
+import type { Editor } from '@tiptap/react'
 import Connections from '../components/Connections'
 import EntryHistory from '../components/EntryHistory'
 import Gallery from '../components/Gallery'
@@ -32,6 +34,29 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
   const template = entry.templateId ? traitById.get(entry.templateId) : undefined
   const isDoc = template?.layout === 'document'
   const docRef = useRef<HTMLDivElement>(null)
+  // The description editor, for moving old gallery pictures and sounds into it.
+  const editorRef = useRef<Editor | null>(null)
+  const [, setEditorReady] = useState(false)
+  const [moving, setMoving] = useState(false)
+  const moveIntoDescription = async () => {
+    const ed = editorRef.current
+    if (!ed) return
+    setMoving(true)
+    try {
+      const content: Record<string, unknown>[] = []
+      if (entry.gallery?.length) {
+        const items = []
+        for (const g of entry.gallery) items.push({ src: await storeMedia(universe.id, g.src), caption: g.caption })
+        content.push({ type: 'gallery', attrs: { items } })
+      }
+      for (const a of entry.audio ?? []) content.push({ type: 'audio', attrs: { src: await storeMedia(universe.id, a.src), name: a.name } })
+      // Through the editor, so it also reaches people editing a shared description live.
+      ed.chain().insertContentAt(ed.state.doc.content.size, content).run()
+      await save({ gallery: [], audio: [] })
+    } finally {
+      setMoving(false)
+    }
+  }
   // The description toolbar sticks just under this page's top bar: tell it the bar's height.
   const barRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -208,6 +233,10 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
               clearTimeout(timer.current)
               timer.current = window.setTimeout(flush, 600)
             }}
+            onReady={(ed) => {
+              editorRef.current = ed
+              setEditorReady(true)
+            }}
             onOpenMention={(id) => {
               flush()
               nav(`/u/${universe.id}/e/${id}`)
@@ -216,8 +245,26 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
           )}
         </div>
 
-        <Gallery entry={entry} save={save} />
-        <AudioClips entry={entry} save={save} />
+        {/* Galleries and sounds now live in the description; older entries can move theirs there. */}
+        {(entry.gallery?.length > 0 || entry.audio?.length > 0) && (
+          <div className="mt-6">
+            <div className="flex items-center gap-3 rounded-lg bg-sunken px-3 py-2 text-sm text-muted">
+              <span className="flex-1">
+                Galleries and sounds now go in the description (the Gallery template, and the sound button). This entry still has
+                {entry.gallery?.length ? ` ${entry.gallery.length} picture${entry.gallery.length === 1 ? '' : 's'}` : ''}
+                {entry.gallery?.length && entry.audio?.length ? ' and' : ''}
+                {entry.audio?.length ? ` ${entry.audio.length} sound${entry.audio.length === 1 ? '' : 's'}` : ''} the old way.
+              </span>
+              {editing && (
+                <button className="btn-primary shrink-0 !py-1.5 text-xs" disabled={!editorRef.current || moving} onClick={moveIntoDescription}>
+                  {moving ? 'Moving…' : 'Move into the description'}
+                </button>
+              )}
+            </div>
+            {entry.gallery?.length > 0 && <Gallery entry={entry} save={save} />}
+            {entry.audio?.length > 0 && <AudioClips entry={entry} save={save} />}
+          </div>
+        )}
         {isDoc && (
           <div className={`mt-6 grid gap-5 ${template!.fields.length ? 'sm:grid-cols-2' : ''}`}>
             {template!.fields.length > 0 && (

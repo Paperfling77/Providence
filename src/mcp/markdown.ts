@@ -242,6 +242,15 @@ function blocks(nodes: Node[], nameOf: (id: string) => string | null): string[] 
       case 'chart':
         out.push('```chart\n' + JSON.stringify({ kind: n.attrs?.kind, title: n.attrs?.title, rows: n.attrs?.rows }) + '\n```')
         break
+      case 'gallery': {
+        const items = (n.attrs?.items as { caption?: string }[]) ?? []
+        const caps = items.map((g) => g.caption).filter(Boolean)
+        out.push(`[gallery: ${items.length} picture${items.length === 1 ? '' : 's'}${caps.length ? ` (${caps.join('; ')})` : ''}]`)
+        break
+      }
+      case 'audio':
+        out.push(`[sound: ${n.attrs?.name || 'untitled'}]`)
+        break
       case 'templateUse': {
         const vals = Object.entries((n.attrs?.values as Record<string, string>) ?? {}).map(([k, v]) => `|${k}=${v}`)
         out.push(`{{${tplName(String(n.attrs?.templateId)) ?? 'Deleted template'}${vals.join('')}}}`)

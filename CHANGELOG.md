@@ -5,6 +5,10 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 
 ## 0.1.14
 
+- Pictures in descriptions can be resized: drag the corner handle (double-click it for full size).
+- Sounds go in the description now: the sound button adds a player anywhere in the text.
+- Galleries are a built-in template: Insert template → Gallery puts a grid of pictures in the text (add, caption, view large, remove).
+- The Gallery and Audio sections at the bottom of entries are gone. Entries that still have pictures or sounds there show a "Move into the description" button, so nothing is lost.
 - "Templates" (the kinds of entries, like Character or Location) are now called Entry Types.
 - New Templates, like on a wiki: design an infobox, notice or block once, with {{Field}} spots, and insert it into any entry. Each page fills in its own values, and changing the template updates every page that uses it. Infoboxes sit beside the text.
 - More formatting in descriptions: underline, strikethrough, highlight, horizontal lines and text alignment.

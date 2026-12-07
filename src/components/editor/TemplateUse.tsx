@@ -1,6 +1,6 @@
 import { mergeAttributes, Node } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
-import { LayoutTemplate, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Images, LayoutTemplate, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery, type PageTemplate } from '../../data'
@@ -142,11 +142,24 @@ function FillIn({ template, values, onSave, onClose }: { template: PageTemplate;
 }
 
 /** Picks a template to insert into a description. */
-export function TemplatePicker({ onPick, onClose }: { onPick: (t: PageTemplate) => void; onClose: () => void }) {
+export function TemplatePicker({ onPick, onGallery, onClose }: { onPick: (t: PageTemplate) => void; onGallery?: () => void; onClose: () => void }) {
   const { universe } = useUniverse()
   const { data: templates } = useQuery((s) => s.listPageTemplates(universe.id), [universe.id])
   return (
     <Modal title="Insert a template" onClose={onClose}>
+      {onGallery && (
+        <>
+          <div className="label px-3">Built in</div>
+          <button type="button" onClick={onGallery} className="mb-3 flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left hover:bg-hover">
+            <Images className="mt-0.5 size-4 shrink-0 text-accent" />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">Gallery</span>
+              <span className="block text-xs text-muted">A grid of pictures; click one to view it large, with a caption</span>
+            </span>
+          </button>
+          <div className="label px-3">Your templates</div>
+        </>
+      )}
       {templates && !templates.length ? (
         <div className="space-y-3 text-sm text-muted">
           <p>No templates yet. Templates are reusable pieces of content (infoboxes, notices…) that you design once and insert into any entry.</p>

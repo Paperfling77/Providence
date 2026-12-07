@@ -1,7 +1,7 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useUniverse } from '../../universeContext'
-import { resolveAsset } from './assets'
+import { useMedia } from './Media'
 import { ChartSvg, type ChartKind, type ChartRow } from './Chart'
 
 type Node = { type: string; attrs?: Record<string, unknown>; content?: Node[]; text?: string; marks?: { type: string; attrs?: Record<string, unknown> }[] }
@@ -99,7 +99,17 @@ export default function RichView({ doc, values = {}, showEmpty = false }: { doc:
         case 'tableCell':
           return <td key={key} colSpan={Number(n.attrs?.colspan ?? 1)} rowSpan={Number(n.attrs?.rowspan ?? 1)}>{block(n.content, key)}</td>
         case 'image':
-          return <Picture key={key} src={String(n.attrs?.src ?? '')} alt={String(n.attrs?.alt ?? '')} />
+          return <Picture key={key} src={String(n.attrs?.src ?? '')} alt={String(n.attrs?.alt ?? '')} width={n.attrs?.width as number | undefined} />
+        case 'audio':
+          return <Sound key={key} src={String(n.attrs?.src ?? '')} name={String(n.attrs?.name ?? '')} />
+        case 'gallery':
+          return (
+            <div key={key} className="grid grid-cols-3 gap-2">
+              {((n.attrs?.items as { src: string; caption: string }[]) ?? []).map((g, j) => (
+                <Picture key={j} src={g.src} alt={g.caption} square />
+              ))}
+            </div>
+          )
         case 'chart':
           return (
             <div key={key} className="my-3">
@@ -115,11 +125,22 @@ export default function RichView({ doc, values = {}, showEmpty = false }: { doc:
 }
 
 /** A picture, including ones stored as assets ("asset:<id>"). */
-function Picture({ src, alt }: { src: string; alt: string }) {
-  const [url, setUrl] = useState(src.startsWith('asset:') ? '' : src)
-  useEffect(() => {
-    if (src.startsWith('asset:')) resolveAsset(src.slice(6)).then((d) => setUrl(d ?? ''))
-    else setUrl(src)
-  }, [src])
-  return url ? <img src={url} alt={alt} /> : <div className="h-24 rounded-lg bg-sunken" />
+function Picture({ src, alt, width, square }: { src: string; alt: string; width?: number; square?: boolean }) {
+  const url = useMedia(src)
+  if (!url) return <div className={`rounded-lg bg-sunken ${square ? 'aspect-square' : 'h-24'}`} />
+  return square ? (
+    <img src={url} alt={alt} title={alt} className="aspect-square w-full rounded-md object-cover" />
+  ) : (
+    <img src={url} alt={alt} style={{ width: width ? `${width}px` : undefined }} className="mx-auto" />
+  )
+}
+
+function Sound({ src, name }: { src: string; name: string }) {
+  const url = useMedia(src)
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-line px-2 py-1.5">
+      <span className="truncate text-sm font-medium">{name}</span>
+      {url && <audio controls preload="metadata" src={url} className="h-8 min-w-0 flex-1" />}
+    </div>
+  )
 }
