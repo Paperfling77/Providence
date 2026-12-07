@@ -32,6 +32,17 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
   const template = entry.templateId ? traitById.get(entry.templateId) : undefined
   const isDoc = template?.layout === 'document'
   const docRef = useRef<HTMLDivElement>(null)
+  // The description toolbar sticks just under this page's top bar: tell it the bar's height.
+  const barRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = barRef.current
+    if (!el) return
+    const set = () => document.documentElement.style.setProperty('--entry-bar', `${el.offsetHeight}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const room = useRoom()
   const me = useProfile()
 
@@ -104,7 +115,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
   return (
     <>
     {/* Top bar: Back retraces the pages you've visited; folders, viewers, save status and delete. */}
-    <div className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface/90 px-6 py-2 text-sm text-muted backdrop-blur">
+    <div ref={barRef} className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface/90 px-6 py-2 text-sm text-muted backdrop-blur">
       <BackButton />
       <span className="mx-1 h-5 w-px bg-line" />
       <fieldset disabled={!editing} className="contents">

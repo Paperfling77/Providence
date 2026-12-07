@@ -182,7 +182,8 @@ function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
   }
   const inList = editor.isActive('bulletList') || editor.isActive('orderedList')
   return (
-    <div className="mb-2 flex gap-0.5 border-b border-line pb-2">
+    // Sticks under the entry's top bar while you scroll through a long description.
+    <div className="editor-toolbar sticky z-20 mb-2 flex gap-0.5 border-b border-line bg-surface pb-2">
       {btn(Bold, 'Bold (Ctrl+B)', editor.isActive('bold'), () => markOnWord('bold'))}
       {btn(Italic, 'Italic (Ctrl+I)', editor.isActive('italic'), () => markOnWord('italic'))}
       {btn(Heading2, 'Heading', editor.isActive('heading', { level: 2 }), () => c().toggleHeading({ level: 2 }).run())}

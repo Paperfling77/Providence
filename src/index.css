@@ -203,6 +203,19 @@ body {
     -webkit-user-drag: none;
     user-select: none;
   }
+  /* The description's formatting toolbar stays visible under the entry's top bar (--entry-bar is
+     that bar's height, set by the entry page). In a card it spans the card's padding. */
+  .editor-toolbar {
+    top: var(--entry-bar, 3rem);
+    margin-inline: -1.25rem;
+    padding-inline: 1.25rem;
+    padding-top: 0.5rem;
+  }
+  .doc-body .editor-toolbar {
+    margin-inline: 0;
+    padding-inline: 0;
+    background: var(--app);
+  }
   .mention {
     @apply cursor-pointer rounded bg-accent-soft px-1 py-0.5 font-medium text-accent-ink hover:underline;
   }

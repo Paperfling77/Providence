@@ -5,6 +5,7 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 
 ## 0.1.12
 
+- The formatting toolbar stays at the top while you scroll through a long description, so you don't have to scroll back up to format text.
 - Opening an entry in a shared universe is instant: its description is kept on this device and only downloaded again when someone has saved a newer version (no more "Connecting to the shared description…" every time).
 - Fixed: shared universes could take up to a minute to upload or receive changes while Providence was behind other windows or minimised; Windows was slowing the app down in the background. Syncing now keeps full speed, and the live connection stays up.
 - Every save is quicker: no extra server request per edit, and changes reach others at the same moment they're uploaded.
