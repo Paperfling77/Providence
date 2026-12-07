@@ -229,6 +229,9 @@ const MIGRATIONS: string[][] = [
   // v21: a counter other programs (the MCP server for AI assistants) bump after changing the
   // database, so the open app notices, refreshes and syncs the changes.
   [`CREATE TABLE IF NOT EXISTS _ping (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)`, `INSERT OR IGNORE INTO _ping (id, v) VALUES (1, 0)`],
+  // v22: this device's copy of shared descriptions' live-editing documents (Yjs), so reopening an
+  // entry doesn't download them again; server_at = the server version this copy includes.
+  [`CREATE TABLE IF NOT EXISTS _ydocs (universe_id TEXT NOT NULL, doc TEXT NOT NULL, state TEXT NOT NULL, server_at TEXT, PRIMARY KEY (universe_id, doc))`],
 ]
 
 /** The database version this code expects (number of migrations). */
@@ -542,6 +545,7 @@ export class SqlStore implements DataStore {
     // Explicit child deletes so it works even where foreign keys are off.
     await this.sql.execute('DELETE FROM web_positions WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM assets WHERE universe_id = ?', [id])
+    await this.sql.execute('DELETE FROM _ydocs WHERE universe_id = ?', [id]).catch(() => {})
     await this.sql.execute('DELETE FROM links WHERE universe_id = ?', [id])
     await this.sql.execute('DELETE FROM entry_categories WHERE entry_id IN (SELECT id FROM entries WHERE universe_id = ?)', [id])
     await this.sql.execute('DELETE FROM entries WHERE universe_id = ?', [id])

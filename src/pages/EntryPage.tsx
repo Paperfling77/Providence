@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useProfile } from '../cloud/auth'
 import { PeerAvatars, useRoom } from '../cloud/presence'
-import { RoomYProvider } from '../cloud/yjsProvider'
+import { getRoomDoc, type RoomYProvider } from '../cloud/yjsProvider'
 import BackButton from '../components/BackButton'
 import CategorySelect from '../components/CategorySelect'
 import AudioClips from '../components/AudioClips'
@@ -37,15 +37,18 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
 
   // Shared universe: the description is co-edited live through the universe's room.
   const [collab, setCollab] = useState<{ provider: RoomYProvider; seed: boolean } | null>(null)
+  // The document is kept ready between visits (and on this device), so coming back is instant.
   useEffect(() => {
     if (!room.channel || !me) return
-    const provider = new RoomYProvider(room, universe.id, `body:${entry.id}`)
+    const provider = getRoomDoc(room, universe.id, `body:${entry.id}`)
+    provider.resume()
     let live = true
-    provider.synced.then((had) => live && setCollab({ provider, seed: !had }))
+    if (provider.ready) setCollab({ provider, seed: !provider.hadState })
+    else provider.synced.then((had) => live && setCollab({ provider, seed: !had }))
     return () => {
       live = false
       setCollab(null)
-      provider.destroy()
+      provider.park()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.channel, me?.id, universe.id, entry.id])
