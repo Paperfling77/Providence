@@ -2,6 +2,7 @@ import { ArrowLeft, ChevronRight, FolderPlus, Eye, Inbox, LayoutDashboard, Layou
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router'
 import { normalize, type Calendar } from '../calendar'
+import { useScrollMemory } from '../navHistory'
 import { childrenOf, iconOf, subtreeIds } from '../categories'
 import { Avatar, useProfile } from '../cloud/auth'
 import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useRoom, useViewers } from '../cloud/presence'
@@ -46,6 +47,7 @@ export default function UniverseLayout() {
   const [form, setForm] = useState<FormState>(null)
   const me = useProfile()
   const mainRef = useRef<HTMLElement>(null)
+  useScrollMemory(mainRef)
 
   // Shared universe? Then (when signed in) catch up with the online copy and listen for changes.
   const [role, setRole] = useState<string | null>(null)

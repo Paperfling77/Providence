@@ -15,6 +15,7 @@ import { EntryLink } from './entryLink'
 import { ProperNounSpellcheck } from './properNounSpellcheck'
 import { openExternal } from '../updates'
 import { db } from '../data'
+import EntryHoverCard from './EntryHoverCard'
 import { EntryAvatar, Modal, readImage } from './ui'
 
 /** Which universe an editor's images are stored in. */
@@ -245,6 +246,16 @@ export default function RichEditor({
   candRef.current = candidates
   const [, force] = useState(0)
   const [linking, setLinking] = useState(false)
+  // Preview card for the linked entry the mouse is resting on.
+  const [hover, setHover] = useState<{ id: string; rect: DOMRect } | null>(null)
+  const hoverTimer = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!hover) return
+    // Scrolling moves the link away from the card: close it.
+    const close = () => setHover(null)
+    window.addEventListener('scroll', close, { capture: true, passive: true })
+    return () => window.removeEventListener('scroll', close, { capture: true })
+  }, [hover])
   const openLinker = () => {
     if (!editor) return
     // Nothing selected: link the word under the cursor.
@@ -387,6 +398,21 @@ export default function RichEditor({
   return (
     <div
       className="prose-editor"
+      onMouseOver={(e) => {
+        const el = (e.target as HTMLElement).closest<HTMLElement>('[data-type="mention"], [data-entry-id]')
+        if (!el) return
+        const id = el.getAttribute('data-id') ?? el.getAttribute('data-entry-id')
+        if (!id) return
+        clearTimeout(hoverTimer.current)
+        if (hover?.id === id) return
+        hoverTimer.current = window.setTimeout(() => setHover({ id, rect: el.getBoundingClientRect() }), 350)
+      }}
+      onMouseOut={(e) => {
+        const from = (e.target as HTMLElement).closest('[data-type="mention"], [data-entry-id]')
+        if (!from || from.contains(e.relatedTarget as Node)) return
+        clearTimeout(hoverTimer.current)
+        hoverTimer.current = window.setTimeout(() => setHover(null), 250)
+      }}
       onClick={(e) => {
         const t = e.target as HTMLElement
         const href = t.closest('a.web-link, a[href^="http"]')?.getAttribute('href')
@@ -401,6 +427,18 @@ export default function RichEditor({
     >
       {editable && <Toolbar editor={editor} onLink={openLinker} />}
       <EditorContent editor={editor} />
+      {hover && (
+        <EntryHoverCard
+          entryId={hover.id}
+          anchor={hover.rect}
+          onOpen={() => (setHover(null), onOpenMention(hover.id))}
+          onEnter={() => clearTimeout(hoverTimer.current)}
+          onLeave={() => {
+            clearTimeout(hoverTimer.current)
+            hoverTimer.current = window.setTimeout(() => setHover(null), 250)
+          }}
+        />
+      )}
       {linking && (
         <EntryLinkPicker
           text={editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, ' ')}

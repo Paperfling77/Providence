@@ -3,6 +3,11 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.13
+
+- Back returns you to where you were: if you scroll down a long entry, open a linked entry, then go Back (button, Alt+← or the mouse's back button), you're back at the same spot.
+- Hover previews in descriptions: rest the mouse on an @mention or entry link to see a card with its picture, type, summary, key fields and tags, with an Open button (like on the Web).
+
 ## 0.1.12
 
 - The formatting toolbar stays at the top while you scroll through a long description, so you don't have to scroll back up to format text.

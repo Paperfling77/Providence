@@ -3,7 +3,7 @@ import { ArrowRight, Crosshair, ExternalLink, Maximize, Route, Search, Sparkles,
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCursorSpace } from '../cloud/presence'
 import { useNavigate } from 'react-router'
-import { formatDate, naturalPrecision } from '../calendar'
+import EntryPreviewContent from '../components/EntryPreviewContent'
 import { Icon } from '../components/ui'
 import { db, useQuery, type EntrySummary, type Link } from '../data'
 import { useUniverse } from '../universeContext'
@@ -632,11 +632,10 @@ function EntryPreview({
 }) {
   const [pathQ, setPathQ] = useState<string | null>(null)
   const { entries } = useUniverse()
-  const { universe, traitById, entryById, entryIcon, entryKind, calendar } = useUniverse()
+  const { universe, entryIcon } = useUniverse()
   const nav = useNavigate()
   const { data: e } = useQuery((s) => s.getEntry(entryId), [entryId])
   if (!e) return null
-  const type = e.templateId ? traitById.get(e.templateId) : undefined
   const W = 300
   const width = bounds?.width ?? 1200
   const height = bounds?.height ?? 800
@@ -644,66 +643,23 @@ function EntryPreview({
   const left = at.x + at.r + 12 + W < width ? at.x + at.r + 12 : Math.max(8, at.x - at.r - 12 - W)
   const top = Math.min(Math.max(8, at.y - 60), height - 330)
 
-  const fmt = (kind: string, v: unknown, unit?: string): string => {
-    if (v == null || v === '' || (Array.isArray(v) && !v.length)) return ''
-    if (kind === 'boolean') return v ? 'Yes' : ''
-    if (kind === 'date') {
-      const d = v as number | { start: number; end: number }
-      const one = (t: number) => formatDate(calendar, t, naturalPrecision(calendar, t))
-      return typeof d === 'number' ? one(d) : `${one(d.start)} – ${one(d.end)}`
-    }
-    if (kind === 'ingredients') return (v as { id: string; qty: number }[]).map((i) => `${i.qty}× ${entryById.get(i.id)?.name ?? '?'}`).join(', ')
-    if (kind === 'entry' || kind === 'location') return (Array.isArray(v) ? v : [v]).map((id) => entryById.get(id as string)?.name ?? '?').join(', ')
-    if (Array.isArray(v)) return v.join(', ')
-    return `${v}${unit ? ' ' + unit : ''}`
-  }
-  const facts = (type?.fields ?? [])
-    .map((f) => ({ name: f.name, value: fmt(f.kind, e.fields[f.id], f.unit) }))
-    .filter((f) => f.value)
-    .slice(0, 5)
-  const text = bodyText(e.body).slice(0, 220)
-
   return (
     <div className="card absolute z-10 overflow-hidden" style={{ left, top, width: W }} onPointerDown={(ev) => ev.stopPropagation()}>
-      {e.image && <img src={e.image} alt="" className="h-28 w-full object-cover" />}
-      <div className="p-4">
-        <div className="flex items-start gap-2.5">
-          {!e.image && (
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-ink" style={type?.color ? { background: `color-mix(in srgb, ${type.color} 16%, transparent)`, color: type.color } : undefined}>
-              <Icon name={entryIcon(e)} className="size-5" />
-            </div>
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold">{e.name}</div>
-            <div className="flex items-center gap-1 text-xs text-muted">
-              {type && <span className="size-2 rounded-full" style={{ background: type.color || 'var(--accent)' }} />}
-              {type?.name ?? entryKind(e)} · {links} {links === 1 ? 'link' : 'links'}
-              {bridge >= 0.5 && <span className="ml-1 rounded-full bg-accent-soft px-1.5 text-[10px] text-accent-ink" title="Many connections between other entries pass through this one">bridge</span>}
-            </div>
-          </div>
+      <EntryPreviewContent
+        entry={e}
+        meta={
+          <>
+            {' '}· {links} {links === 1 ? 'link' : 'links'}
+            {bridge >= 0.5 && <span className="ml-1 rounded-full bg-accent-soft px-1.5 text-[10px] text-accent-ink" title="Many connections between other entries pass through this one">bridge</span>}
+          </>
+        }
+        corner={
           <button className="btn-ghost -mt-1 -mr-2 !p-1" onClick={onClose} aria-label="Close">
             <X className="size-4" />
           </button>
-        </div>
-        {e.summary && <p className="mt-2 text-sm text-ink">{e.summary}</p>}
-        {facts.length > 0 && (
-          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
-            {facts.map((f) => (
-              <div key={f.name} className="contents">
-                <dt className="text-faint">{f.name}</dt>
-                <dd className="truncate text-ink">{f.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {text && <p className="mt-2 line-clamp-3 text-xs text-muted">{text}</p>}
-        {e.tags.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1">
-            {e.tags.map((t) => (
-              <span key={t} className="rounded-full bg-sunken px-2 py-0.5 text-[11px] text-muted">#{t}</span>
-            ))}
-          </div>
-        )}
+        }
+      />
+      <div className="p-4 pt-0">
         <div className="mt-3 flex gap-2">
           <button className="btn-primary flex-1 !py-1.5" onClick={() => nav(`/u/${universe.id}/e/${e.id}`)}>
             <ExternalLink className="size-3.5" /> Open
@@ -741,20 +697,6 @@ function EntryPreview({
   )
 }
 
-/** Plain text of a description, with @mentions as names. */
-function bodyText(doc: unknown): string {
-  const out: string[] = []
-  const walk = (n: unknown) => {
-    if (!n || typeof n !== 'object') return
-    const o = n as { text?: string; type?: string; attrs?: { label?: string }; content?: unknown[] }
-    if (o.text) out.push(o.text)
-    if (o.type === 'mention') out.push(o.attrs?.label ?? '')
-    if (o.type === 'paragraph' || o.type === 'heading') out.push(' ')
-    o.content?.forEach(walk)
-  }
-  walk(doc)
-  return out.join('').replace(/\s+/g, ' ').trim()
-}
 
 /**
  * Betweenness centrality (Brandes), normalised to 0–1: for each entry, the share of shortest
