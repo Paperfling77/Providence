@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { onSaveError } from './data/drivers'
 import { HashRouter, Route, Routes } from 'react-router'
 import { useBack, useTrackPages } from './navHistory'
 import CategoryPage from './pages/CategoryPage'
@@ -18,6 +19,7 @@ export default function App() {
   return (
     <HashRouter>
       <PageTracker />
+      <SaveWarning />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/u/:uid" element={<UniverseLayout />}>
@@ -56,4 +58,17 @@ function PageTracker() {
     }
   }, [back])
   return null
+}
+
+/** Web: the browser refused to save (usually out of space). Changes stay in this tab until it works. */
+function SaveWarning() {
+  const [error, setError] = useState<Error | null>(null)
+  useEffect(() => onSaveError(setError), [])
+  if (!error) return null
+  return (
+    <div role="alert" className="fixed inset-x-0 top-0 z-50 bg-danger px-4 py-2 text-center text-sm text-white">
+      Your browser won't save Providence's data ({error.message}). Keep this tab open and back up your universes (Back up on a
+      universe's page), or free some space in the browser.
+    </div>
+  )
 }

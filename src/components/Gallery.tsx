@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, ImagePlus, Images, Star, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Entry, EntryPatch, GalleryImage } from '../data'
-import { readImage } from './ui'
+import { readImage, useDialogFocus } from './ui'
 
 /**
  * An entry's picture gallery: add several images at once (button or drag and drop), click one to
@@ -123,6 +123,8 @@ function Lightbox({
   const [caption, setCaption] = useState(g.caption)
   useEffect(() => setCaption(g.caption), [g.id, g.caption])
   const go = (d: number) => onIndex((index + d + images.length) % images.length)
+  const box = useRef<HTMLDivElement>(null)
+  useDialogFocus(box)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -136,7 +138,7 @@ function Lightbox({
   })
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black/85" onMouseDown={onClose}>
+    <div ref={box} tabIndex={-1} className="fixed inset-0 z-50 flex flex-col bg-black/85 outline-none" onMouseDown={onClose} role="dialog" aria-modal="true" aria-label="Picture viewer">
       <div className="flex items-center gap-2 px-4 py-3 text-white" onMouseDown={(e) => e.stopPropagation()}>
         <span className="text-sm text-white/70">
           {index + 1} / {images.length}

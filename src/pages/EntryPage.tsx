@@ -212,6 +212,10 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0])} />
           </div>
           <fieldset disabled={!editing} className="min-w-0 flex-1 pt-1">
+            <h1 className="sr-only">{entry.name || 'Untitled entry'}</h1>
+            <label htmlFor="entry-name" className="sr-only">
+              Name
+            </label>
             <InlineInput
               id="entry-name"
               value={entry.name}

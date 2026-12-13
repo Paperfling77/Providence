@@ -1,6 +1,6 @@
-import { ArrowLeft, ChevronRight, FolderPlus, Eye, Inbox, LayoutDashboard, LayoutTemplate, GanttChart, History as HistoryIcon, Map as MapIcon, Pencil, Plus, Search, Shapes, Waypoints } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Menu, X, FolderPlus, Eye, Inbox, LayoutDashboard, LayoutTemplate, GanttChart, History as HistoryIcon, Map as MapIcon, Pencil, Plus, Search, Shapes, Waypoints } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { normalize, type Calendar } from '../calendar'
 import { useScrollMemory } from '../navHistory'
 import { childrenOf, iconOf, subtreeIds } from '../categories'
@@ -48,6 +48,16 @@ export default function UniverseLayout() {
   const me = useProfile()
   const mainRef = useRef<HTMLElement>(null)
   useScrollMemory(mainRef)
+  // Narrow screens (phones): the sidebar slides in from the left, and closes when you pick a page.
+  const [menuOpen, setMenuOpen] = useState(false)
+  const { pathname } = useLocation()
+  useEffect(() => setMenuOpen(false), [pathname])
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
 
   // Shared universe? Then (when signed in) catch up with the online copy and listen for changes.
   const [role, setRole] = useState<string | null>(null)
@@ -137,6 +147,20 @@ export default function UniverseLayout() {
   }, [data, newEntry, role, viewMode, uid, newerVersion])
 
   if (data && !data.universe) return <OpenShared universeId={uid} />
+  // The browser tab's title: the page you're on and the universe (also read out by screen readers).
+  const pageTitle = useMemo(() => {
+    if (!ctx) return null
+    const part = pathname.split('/')[3] ?? ''
+    const id = pathname.split('/')[4]
+    const named: Record<string, string> = { web: 'Web', timeline: 'Timeline', map: 'World Map', types: 'Entry Types', templates: 'Templates', history: 'History' }
+    if (part === 'e') return ctx.entries.find((e) => e.id === id)?.name || 'Untitled entry'
+    if (part === 'c') return id === 'none' ? 'Unfiled' : ctx.categories.find((c) => c.id === id)?.name ?? null
+    return named[part] ?? null
+  }, [ctx, pathname])
+  useEffect(() => {
+    if (!ctx) return
+    document.title = [pageTitle, ctx.universe.name, 'Providence'].filter(Boolean).join(' · ')
+  }, [ctx, pageTitle])
   if (!ctx) return null
   const uncategorized = ctx.entries.filter((e) => !e.categoryIds.length)
 
@@ -144,11 +168,21 @@ export default function UniverseLayout() {
     <UniverseContext.Provider value={ctx}>
       <RoomProvider universeId={uid} enabled={!!role && !!me}>
       <div className="flex h-full" data-mode={ctx.editing ? 'edit' : 'view'}>
-        <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-surface">
+        {menuOpen && <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+        <aside
+          id="universe-menu"
+          aria-label={`${ctx.universe.name} menu`}
+          className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] shrink-0 flex-col border-r border-line bg-surface shadow-xl transition-transform md:static md:z-auto md:w-64 md:translate-x-0 md:shadow-none ${menuOpen ? 'translate-x-0' : 'max-md:invisible -translate-x-full'}`}
+        >
           <div className="border-b border-line p-3">
-            <Link to="/" className="btn-ghost mb-2 -ml-1 text-xs">
-              <ArrowLeft className="size-3.5" /> Universes
-            </Link>
+            <div className="mb-2 -ml-1 flex items-center justify-between">
+              <Link to="/" className="btn-ghost text-xs">
+                <ArrowLeft className="size-3.5" /> Universes
+              </Link>
+              <button type="button" className="btn-ghost !p-1.5 md:hidden" onClick={() => setMenuOpen(false)} aria-label="Close menu">
+                <X className="size-4" />
+              </button>
+            </div>
             <div className="flex items-center gap-2.5 px-1">
               <UniverseMark universe={ctx.universe} />
               <div className="min-w-0 flex-1 truncate font-semibold">{ctx.universe.name}</div>
@@ -253,6 +287,16 @@ export default function UniverseLayout() {
           </div>
         </aside>
 
+        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 border-b border-line bg-surface px-2 py-1.5 md:hidden">
+          <button type="button" className="btn-ghost !p-2" onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} aria-controls="universe-menu">
+            <Menu className="size-5" />
+          </button>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{ctx.universe.name}</span>
+          <button type="button" className="btn-ghost !p-2" onClick={() => setPaletteOpen(true)} aria-label="Search">
+            <Search className="size-5" />
+          </button>
+        </div>
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-y-auto">
           {role === 'viewer' && (
             <div className="sticky top-0 z-40 bg-sunken px-4 py-1.5 text-center text-xs text-muted">You have view-only access to this shared universe.</div>
@@ -281,6 +325,7 @@ export default function UniverseLayout() {
           <Outlet />
           {role && me && <LiveCursors box={mainRef} />}
         </main>
+        </div>
       </div>
       {form && <CategoryForm {...('edit' in form ? { initial: form.edit } : { parentId: form.parentId })} onClose={() => setForm(null)} />}
       {choosing && (

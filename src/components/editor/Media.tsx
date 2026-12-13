@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, ImagePlus, Music, Trash2, X } from 'lucide-r
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { db } from '../../data'
-import { readImage } from '../ui'
+import { readImage, useDialogFocus } from '../ui'
 import { resolveAsset } from './assets'
 
 /** A stored picture or sound: "asset:<id>" (kept separately, synced) or a plain URL / data URL. */
@@ -310,6 +310,8 @@ function GalleryViewer({
   const [caption, setCaption] = useState(g.caption)
   useEffect(() => setCaption(g.caption), [g.caption, index])
   const go = (d: number) => onIndex((index + d + items.length) % items.length)
+  const box = useRef<HTMLDivElement>(null)
+  useDialogFocus(box)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return
@@ -321,7 +323,15 @@ function GalleryViewer({
     return () => window.removeEventListener('keydown', key)
   })
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex flex-col bg-black/90 text-white" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      ref={box}
+      tabIndex={-1}
+      className="fixed inset-0 z-[80] flex flex-col bg-black/90 text-white outline-none"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Picture viewer"
+    >
       <div className="flex items-center gap-2 px-4 py-3">
         <span className="text-sm text-white/70">{index + 1} / {items.length}</span>
         <input

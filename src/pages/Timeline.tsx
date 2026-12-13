@@ -240,7 +240,7 @@ export default function Timeline() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2 border-b border-line bg-surface px-5 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-3 md:px-5">
         <h1 className="mr-2 text-lg font-semibold">Timeline</h1>
         <button className="edit-only btn-primary !py-1.5" onClick={() => setDialog({ kind: 'event', at: centre })}>
           <Plus className="size-4" /> Event
@@ -254,7 +254,7 @@ export default function Timeline() {
             Entry dates ({data.autoCount})
           </label>
         )}
-        <span className="ml-2 text-xs text-faint">Scroll to zoom · drag to move · double-click to add</span>
+        <span className="ml-2 text-xs text-faint max-md:hidden">Scroll to zoom · drag to move · double-click to add</span>
         <div className="ml-auto flex gap-2">
           <button className="edit-only btn-secondary !py-1.5" onClick={() => setDialog({ kind: 'calendar' })}>
             <CalendarCog className="size-4" /> Calendar

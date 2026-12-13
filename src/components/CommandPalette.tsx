@@ -1,11 +1,11 @@
 import { CornerDownLeft, Home, LayoutDashboard, Waypoints, GanttChart, Map as MapIcon, History as HistoryIcon, Moon, Plus, Search, Sun } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { flatten, iconOf, pathTo } from '../categories'
 import { useQuery } from '../data'
 import { setTheme } from '../theme'
 import { useUniverse } from '../universeContext'
-import { EntryAvatar, Icon } from './ui'
+import { EntryAvatar, Icon, useDialogFocus } from './ui'
 
 interface Item {
   id: string
@@ -20,6 +20,8 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const nav = useNavigate()
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
+  const box = useRef<HTMLDivElement>(null)
+  useDialogFocus(box)
   const { data: results } = useQuery((s) => s.search(universe.id, q, 20), [universe.id, q])
 
   const items = useMemo<Item[]>(() => {
@@ -68,11 +70,12 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]" onMouseDown={onClose}>
-      <div className="card w-full max-w-xl overflow-hidden" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={box} className="card w-full max-w-xl overflow-hidden" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Search">
         <div className="flex items-center gap-2 border-b border-line px-4">
           <Search className="size-4 text-faint" />
           <input
             autoFocus
+            aria-label="Search or type a command"
             className="w-full bg-transparent py-3.5 text-sm outline-none placeholder:text-faint"
             placeholder={`Search ${universe.name} or type a command…`}
             value={q}

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { UniverseContext } from '../universeContext'
 import type { EntrySummary } from '../data'
 import { iconFor } from '../icons'
@@ -7,6 +7,42 @@ import { iconFor } from '../icons'
 export function Icon({ name, className = 'size-4' }: { name: string; className?: string }) {
   const C = iconFor(name)
   return <C className={className} />
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable=true]'
+
+/**
+ * Keyboard behaviour for a dialog: moves focus into it when it opens (unless something inside is
+ * already focused), keeps Tab inside it, and puts focus back where it was when it closes.
+ */
+export function useDialogFocus(ref: RefObject<HTMLElement | null>) {
+  // Read while rendering, before an autofocused field inside the dialog takes focus.
+  const [before] = useState(() => document.activeElement as HTMLElement | null)
+  useEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const items = () => [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement)
+    const t = window.setTimeout(() => {
+      if (box.contains(document.activeElement)) return
+      const first = items().find((el) => !el.hasAttribute('data-keep')) ?? items()[0]
+      ;(first ?? box).focus()
+    })
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return
+      const list = items()
+      if (!list.length) return
+      const first = list[0]
+      const last = list[list.length - 1]
+      if (e.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) (e.preventDefault(), last.focus())
+      else if (!e.shiftKey && (document.activeElement === last || !box.contains(document.activeElement))) (e.preventDefault(), first.focus())
+    }
+    box.addEventListener('keydown', onKey)
+    return () => {
+      window.clearTimeout(t)
+      box.removeEventListener('keydown', onKey)
+      if (before && document.contains(before)) before.focus()
+    }
+  }, [ref, before])
 }
 
 export function Modal({
@@ -25,11 +61,22 @@ export function Modal({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
+  const box = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  useDialogFocus(box)
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]" onMouseDown={onClose}>
-      <div className={`card w-full ${width} p-5`} onMouseDown={(e) => e.stopPropagation()} role="dialog">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-[12vh]" onMouseDown={onClose}>
+      <div
+        ref={box}
+        tabIndex={-1}
+        className={`card w-full ${width} p-5 outline-none`}
+        onMouseDown={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
           <button className="btn-ghost -mr-2" onClick={onClose} aria-label="Close" data-keep disabled={false}>
             <X className="size-4" />
           </button>

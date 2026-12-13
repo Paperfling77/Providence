@@ -224,8 +224,8 @@ export default function WorldMap() {
   const selEntry = selPin ? entryById.get(selPin.entryId) : undefined
 
   return (
-    <div className="flex h-full">
-      <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex h-full flex-col md:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Toolbar */}
         <div className="flex items-center gap-2 border-b border-line bg-surface px-5 py-3">
           <nav className="flex min-w-0 items-center gap-1 text-sm">
@@ -407,7 +407,7 @@ export default function WorldMap() {
       </div>
 
       {/* Side panel */}
-      <aside className="flex w-64 shrink-0 flex-col border-l border-line bg-surface">
+      <aside className="flex h-64 w-full shrink-0 flex-col border-t border-line bg-surface md:h-auto md:w-64 md:border-t-0 md:border-l">
         <div className="border-b border-line p-3">
           <div className="label">Place on this map</div>
           <div className="relative">

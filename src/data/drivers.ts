@@ -4,7 +4,7 @@ export const isTauri = () => '__TAURI_INTERNALS__' in window
 
 /** Browser preview only: ?profile=2 uses a separate local database (for testing two users side by side). */
 const DEV_PROFILE = new URLSearchParams(location.search).get('profile')
-const DB_KEY = DEV_PROFILE ? `main-${DEV_PROFILE}` : 'main'
+export const DB_KEY = DEV_PROFILE ? `main-${DEV_PROFILE}` : 'main'
 
 /** Desktop: a real SQLite file (providence.db) in the app's data folder, via tauri-plugin-sql. */
 export async function tauriSql(): Promise<Sql> {
@@ -18,9 +18,27 @@ export async function tauriSql(): Promise<Sql> {
   }
 }
 
+/** Writes any unsaved changes now (browser only; the desktop database saves as it goes). */
+let flushBrowser: () => Promise<void> = () => Promise.resolve()
+export const flushBrowserDb = () => flushBrowser()
+
+/** Whether the browser refused to save (e.g. out of space), for a warning in the app. */
+let saveError: Error | null = null
+const saveListeners = new Set<() => void>()
+function saveFailed(e: Error | null) {
+  if ((e?.message ?? null) === (saveError?.message ?? null)) return
+  saveError = e
+  saveListeners.forEach((fn) => fn())
+}
+export function onSaveError(fn: (e: Error | null) => void) {
+  const l = () => fn(saveError)
+  saveListeners.add(l)
+  return () => void saveListeners.delete(l)
+}
+
 /**
- * Browser preview (npm run dev without Tauri): SQLite compiled to WebAssembly, saved to IndexedDB.
- * Same SQL as the desktop app, so the browser is a faithful stand-in while developing.
+ * Browser (the web version, and npm run dev without Tauri): SQLite compiled to WebAssembly, saved to IndexedDB.
+ * Same SQL as the desktop app.
  */
 export async function browserSql(): Promise<Sql> {
   const [{ default: initSqlJs }, { default: wasmUrl }] = await Promise.all([
@@ -33,11 +51,31 @@ export async function browserSql(): Promise<Sql> {
   const saved = await idb('get')
   const db = new SQL.Database(saved ?? undefined)
 
+  // Saving copies the whole database, so it waits for a pause in typing (but never more than ~2s),
+  // and anything unsaved is written as soon as the page is hidden or closed.
   let timer: number | undefined
-  const persist = () => {
+  let since = 0
+  const save = async () => {
     clearTimeout(timer)
-    timer = window.setTimeout(() => idb('put', db.export()), 300)
+    timer = undefined
+    since = 0
+    try {
+      await idb('put', db.export())
+      saveFailed(null)
+    } catch (e) {
+      console.error('[storage] could not save', e)
+      saveFailed(e as Error)
+    }
   }
+  const persist = () => {
+    const now = Date.now()
+    if (!since) since = now
+    clearTimeout(timer)
+    timer = window.setTimeout(save, now - since > 2000 ? 0 : 400)
+  }
+  flushBrowser = () => (timer !== undefined ? save() : Promise.resolve())
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && void flushBrowser())
+  window.addEventListener('pagehide', () => void flushBrowser())
 
   return {
     select: async (q, p = []) => {

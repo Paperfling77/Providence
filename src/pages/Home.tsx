@@ -18,6 +18,7 @@ import { forgetShared, pullUniverse, sharedUniverses } from '../cloud/sync'
 export default function Home() {
   const nav = useNavigate()
   const { data: universes } = useQuery((s) => s.listUniverses(), [])
+  useEffect(() => void (document.title = 'Providence'), [])
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Universe | null>(null)
   const [deleting, setDeleting] = useState<Universe | null>(null)

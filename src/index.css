@@ -16,7 +16,7 @@
   --line-strong: #cbd5e1;
   --ink: #0f172a;
   --muted: #475569;
-  --faint: #94a3b8;
+  --faint: #5f6e84;
   --accent: #08a89b;
   --accent-soft: #e6f7f5;
   --accent-ink: #10766d;
@@ -40,7 +40,7 @@
   --line-strong: #334155;
   --ink: #e2e8f0;
   --muted: #94a3b8;
-  --faint: #64748b;
+  --faint: #7c8aa0;
   --accent: #2dd4bf;
   --accent-soft: #0f2f2c;
   --accent-ink: #5eead4;
@@ -303,5 +303,23 @@ body {
   }
   .mention {
     @apply cursor-pointer rounded bg-accent-soft px-1 py-0.5 font-medium text-accent-ink hover:underline;
+  }
+}
+
+/* Keyboard focus is always visible (mouse clicks don't show it). */
+:where(button, a, summary, [role='button'], [role='radio'], [role='tab'], [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Less movement for people who ask their system for it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

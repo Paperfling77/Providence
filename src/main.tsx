@@ -2,6 +2,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { initStore } from './data'
+import { flushBrowserDb, isTauri } from './data/drivers'
+import { holdDatabase, openElsewhere } from './data/tabLock'
 import { startAutoSnapshots } from './history'
 import { startAssistantBridge } from './mcp/bridge'
 import './index.css'
@@ -13,7 +15,31 @@ navigator.locks?.request('providence-keep-syncing', () => new Promise(() => {}))
 
 const root = createRoot(document.getElementById('root')!)
 
-initStore()
+/** Web: if Providence is open in another tab, offer to use it here instead (one tab at a time). */
+async function claimDatabase() {
+  if (isTauri()) return
+  if (await openElsewhere())
+    await new Promise<void>((use) =>
+      root.render(
+        <main className="flex min-h-screen items-center justify-center p-6">
+          <div className="card max-w-md space-y-3 p-6 text-center">
+            <h1 className="text-lg font-semibold">Providence is open in another tab</h1>
+            <p className="text-sm text-muted">
+              Your universes are saved in this browser, and only one tab can use them at a time (so they can't overwrite each other's
+              changes).
+            </p>
+            <button type="button" className="btn-primary mx-auto" autoFocus onClick={() => (root.render(<p className="p-8 text-muted">Opening…</p>), use())}>
+              Use it here
+            </button>
+          </div>
+        </main>,
+      ),
+    )
+  await holdDatabase(flushBrowserDb)
+}
+
+claimDatabase()
+  .then(() => initStore())
   .then((store) => {
     startAssistantBridge(store).catch((e) => console.warn('AI-assistant bridge not started', e))
     return startAutoSnapshots()
