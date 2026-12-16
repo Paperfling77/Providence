@@ -34,7 +34,8 @@ function fileToData(path: string) {
   return `data:${mime};base64,${buf.toString('base64')}`
 }
 /** ![caption](C:\path\pic.png) → ![caption](data:…) so the app can store the picture. */
-const inlinePictures = (md: string) => md.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt: string, src: string) => `![${alt}](${fileToData(src)})`)
+const inlinePictures = (md: string) =>
+  md.replace(/!\[([^\]]*)\]\(([^)\s]+)(\s+"[^"]*")?\)/g, (_m, alt: string, src: string, title?: string) => `![${alt}](${fileToData(src)}${title ?? ''})`)
 
 /** Converts local picture references in any tool's arguments into data. */
 function prepare(args: Record<string, unknown>): Record<string, unknown> {

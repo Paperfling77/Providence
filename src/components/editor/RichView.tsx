@@ -99,7 +99,16 @@ export default function RichView({ doc, values = {}, showEmpty = false }: { doc:
         case 'tableCell':
           return <td key={key} colSpan={Number(n.attrs?.colspan ?? 1)} rowSpan={Number(n.attrs?.rowspan ?? 1)}>{block(n.content, key)}</td>
         case 'image':
-          return <Picture key={key} src={String(n.attrs?.src ?? '')} alt={String(n.attrs?.alt ?? '')} width={n.attrs?.width as number | undefined} />
+          return (
+            <Picture
+              key={key}
+              src={String(n.attrs?.src ?? '')}
+              alt={String(n.attrs?.alt ?? '')}
+              width={n.attrs?.width as number | undefined}
+              align={n.attrs?.align as string | undefined}
+              caption={String(n.attrs?.caption ?? '')}
+            />
+          )
         case 'audio':
           return <Sound key={key} src={String(n.attrs?.src ?? '')} name={String(n.attrs?.name ?? '')} />
         case 'gallery':
@@ -125,13 +134,18 @@ export default function RichView({ doc, values = {}, showEmpty = false }: { doc:
 }
 
 /** A picture, including ones stored as assets ("asset:<id>"). */
-function Picture({ src, alt, width, square }: { src: string; alt: string; width?: number; square?: boolean }) {
+function Picture({ src, alt, width, square, align, caption }: { src: string; alt: string; width?: number; square?: boolean; align?: string; caption?: string }) {
   const url = useMedia(src)
   if (!url) return <div className={`rounded-lg bg-sunken ${square ? 'aspect-square' : 'h-24'}`} />
-  return square ? (
-    <img src={url} alt={alt} title={alt} className="aspect-square w-full rounded-md object-cover" />
-  ) : (
-    <img src={url} alt={alt} style={{ width: width ? `${width}px` : undefined }} className="mx-auto" />
+  if (square) return <img src={url} alt={alt} title={alt} className="aspect-square w-full rounded-md object-cover" />
+  const side = align === 'left' ? 'text-left' : align === 'right' ? 'text-right' : 'text-center'
+  return (
+    <figure className={side}>
+      <div className="inline-block max-w-full align-top">
+        <img src={url} alt={alt || caption || ''} style={{ width: width ? `${width}px` : undefined }} className="block" />
+        {caption && <figcaption className={`w-0 min-w-full pt-1.5 text-sm text-muted ${side}`}>{caption}</figcaption>}
+      </div>
+    </figure>
   )
 }
 

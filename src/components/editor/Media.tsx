@@ -29,6 +29,23 @@ export async function storeMedia(universeId: string | undefined, data: string) {
 
 // ---------------- pictures (resizable) ----------------
 
+/** Whether the editor can be edited right now (node views don't re-render when that changes). */
+function useEditable(editor: NodeViewProps['editor']) {
+  const [editable, setEditable] = useState(editor.isEditable)
+  useEffect(() => {
+    const check = () => setEditable(editor.isEditable)
+    editor.on('update', check)
+    editor.on('transaction', check)
+    editor.on('focus', check)
+    return () => {
+      editor.off('update', check)
+      editor.off('transaction', check)
+      editor.off('focus', check)
+    }
+  }, [editor])
+  return editable
+}
+
 /**
  * Pictures in the text. While editing, drag the corner handle to resize (the width is saved with
  * the description); double-click the handle to go back to full size.
@@ -41,6 +58,18 @@ export const ResizableImage = Image.extend({
         default: null,
         parseHTML: (el) => (el.getAttribute('width') ? Number(el.getAttribute('width')) : null),
         renderHTML: (a) => (a.width ? { width: a.width } : {}),
+      },
+      /** left / center / right, like text (set with the toolbar's align buttons while it's selected). */
+      align: {
+        default: 'center',
+        parseHTML: (el) => el.getAttribute('data-align') || 'center',
+        renderHTML: (a) => (a.align && a.align !== 'center' ? { 'data-align': a.align } : {}),
+      },
+      /** Shown under the picture. */
+      caption: {
+        default: '',
+        parseHTML: (el) => el.getAttribute('data-caption') || '',
+        renderHTML: (a) => (a.caption ? { 'data-caption': a.caption } : {}),
       },
     }
   },
@@ -75,27 +104,64 @@ function ImageView({ node, updateAttributes, editor, selected }: NodeViewProps) 
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
   }
+  const editable = useEditable(editor)
+  const align = (node.attrs.align as string) || 'center'
+  const caption = String(node.attrs.caption ?? '')
+  const [draft, setDraft] = useState(caption)
+  useEffect(() => setDraft(caption), [caption])
+  const commitCaption = () => draft.trim() !== caption && updateAttributes({ caption: draft.trim() })
+  const showCaption = editable ? selected || !!caption || draft !== caption : !!caption
   return (
-    <NodeViewWrapper className="media-image my-3 text-center" data-drag-handle>
-      <div ref={box} className={`relative inline-block max-w-full align-top ${selected ? 'outline-2 outline-offset-2 outline-accent' : ''} rounded-lg`}>
-        {src ? (
-          <img src={src} alt={String(node.attrs.alt ?? '')} style={{ width: width ? `${width}px` : undefined }} className="block max-w-full rounded-lg" draggable={false} />
-        ) : (
-          <div className="h-32 w-64 rounded-lg bg-sunken" />
+    <NodeViewWrapper as="figure" className={`media-image my-3 ${ALIGN_CLASS[align] ?? 'text-center'}`} data-drag-handle>
+      <div ref={box} className={`relative inline-block max-w-full align-top ${selected && editable ? 'outline-2 outline-offset-2 outline-accent' : ''} rounded-lg`}>
+        <div className="relative">
+          {src ? (
+            <img src={src} alt={String(node.attrs.alt || caption || '')} style={{ width: width ? `${width}px` : undefined }} className="block max-w-full rounded-lg" draggable={false} />
+          ) : (
+            <div className="h-32 w-64 rounded-lg bg-sunken" />
+          )}
+          {editable && (
+            <span
+              title="Drag to resize · double-click for full size"
+              onPointerDown={startResize}
+              onDoubleClick={() => updateAttributes({ width: null })}
+              className="absolute right-1 bottom-1 size-4 cursor-nwse-resize rounded-sm border-2 border-white bg-accent shadow"
+            />
+          )}
+          {drag != null && <span className="absolute top-1 right-1 rounded bg-black/60 px-1.5 text-xs text-white">{drag}px</span>}
+        </div>
+        {showCaption && (
+          // The caption takes the picture's width (min-w-full) without widening it (w-0).
+          <figcaption className={`w-0 min-w-full pt-1.5 text-sm text-muted ${ALIGN_CLASS[align] ?? 'text-center'}`}>
+            {editable ? (
+              <textarea
+                ref={(el) => {
+                  // Grows with the text, so a long caption wraps under a narrow picture.
+                  if (el) (el.style.height = 'auto'), (el.style.height = `${el.scrollHeight}px`)
+                }}
+                rows={1}
+                className={`block w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-faint focus:underline ${ALIGN_CLASS[align] ?? 'text-center'}`}
+                value={draft}
+                placeholder="Add a caption"
+                aria-label="Picture caption"
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={commitCaption}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.preventDefault(), (e.target as HTMLTextAreaElement).blur())
+                  if (e.key === 'Escape') (setDraft(caption), (e.target as HTMLTextAreaElement).blur())
+                }}
+              />
+            ) : (
+              caption
+            )}
+          </figcaption>
         )}
-        {editor.isEditable && (
-          <span
-            title="Drag to resize · double-click for full size"
-            onPointerDown={startResize}
-            onDoubleClick={() => updateAttributes({ width: null })}
-            className="absolute right-1 bottom-1 size-4 cursor-nwse-resize rounded-sm border-2 border-white bg-accent shadow"
-          />
-        )}
-        {drag != null && <span className="absolute top-1 right-1 rounded bg-black/60 px-1.5 text-xs text-white">{drag}px</span>}
       </div>
     </NodeViewWrapper>
   )
 }
+
+const ALIGN_CLASS: Record<string, string> = { left: 'text-left', center: 'text-center', right: 'text-right' }
 
 // ---------------- audio ----------------
 

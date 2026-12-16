@@ -82,6 +82,15 @@ describe('markdown ↔ description', () => {
     expect(back).toContain('==important==')
   })
 
+  it('round-trips picture captions, alignment and width', () => {
+    const doc = markdownToDoc('![Gate](asset:1 "The north gate"){align=right width=320}\n\n![](asset:2)', resolve)
+    expect(doc.content[0]).toMatchObject({ type: 'image', attrs: { src: 'asset:1', alt: 'Gate', caption: 'The north gate', align: 'right', width: 320 } })
+    expect(doc.content[1]).toMatchObject({ type: 'image', attrs: { src: 'asset:2', caption: '', align: 'center', width: null } })
+    const back = docToMarkdown(doc, nameOf)
+    expect(back).toContain('![Gate](asset:1 "The north gate"){align=right width=320}')
+    expect(back).toContain('![](asset:2)')
+  })
+
   it('describes galleries and sounds for the assistant', () => {
     const doc = {
       type: 'doc',

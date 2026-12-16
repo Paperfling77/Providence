@@ -497,7 +497,7 @@ const EntrySpec = {
   summary: z.string().optional().describe('One line'),
   tags: z.array(z.string()).optional(),
   fields: z.record(z.string(), FieldValue).optional().describe('{ "Field name": value }'),
-  description: z.string().optional().describe('Markdown. @[Entry Name] links another entry; ![caption](C:\\path\\pic.png) adds a picture from a file'),
+  description: z.string().optional().describe('Markdown. @[Entry Name] links another entry; ![alt](C:\\path\\pic.png "caption"){align=right width=300} adds a picture from a file (caption and {…} optional)'),
   image_path: z.string().optional().describe('A picture file to use as the main image'),
 }
 type EntryIn = z.infer<z.ZodObject<typeof EntrySpec>>

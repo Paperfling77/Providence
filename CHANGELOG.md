@@ -5,6 +5,8 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 
 ## 0.1.17
 
+- Pictures in descriptions can be aligned left, centre or right: select the picture and use the toolbar's align buttons, like with text.
+- Pictures can have captions: select a picture and type under it.
 - Web version on phones: inside a universe, the sidebar is a menu (☰ at the top left), and the World Map and Timeline fit small screens.
 - Web version is safer with your data: changes are saved within a couple of seconds and as soon as you leave the page, and only one tab uses your universes at a time (a second tab offers "Use it here"), so tabs can't overwrite each other. If the browser refuses to save (e.g. out of space), you're warned.
 - Accessibility: keyboard focus is clearly outlined, dialogs keep the keyboard inside them and return it where it was, the browser tab shows the page you're on, faint text is easier to read, and animations calm down if your system asks for reduced motion.

@@ -4,7 +4,7 @@
  *
  * Supported: # / ## / ### headings, paragraphs, - and 1. lists, > quotes, --- rules,
  * **bold**, *italic*, ~~strikethrough~~, ==highlight==, [text](https://…) web links,
- * ![caption](url) images, | pipe | tables |, ```chart {json}``` charts,
+ * ![alt](url "caption"){align=right width=300} images, | pipe | tables |, ```chart {json}``` charts,
  * @[Entry Name] mentions (become real links to the entry), [text](@Entry Name) links that show
  * your own wording but point at an entry, and {{Template|Field=value|…}} on its own line to
  * place a page template (Fandom style).
@@ -99,10 +99,14 @@ export function markdownToDoc(md: string, resolve: Resolve, unresolved: Set<stri
       out.push({ type: 'table', content: rows })
       continue
     }
-    const img = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(t)
+    // ![alt](src "caption"){align=right width=300}: the caption and the {…} part are optional.
+    const img = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)(?:\{([^}]*)\})?$/.exec(t)
     if (img) {
       flushPara()
-      out.push({ type: 'image', attrs: { src: img[2], alt: img[1] || null } })
+      const opts = Object.fromEntries([...(img[4] ?? '').matchAll(/(\w+)=(\S+)/g)].map((m) => [m[1].toLowerCase(), m[2]]))
+      const align = ['left', 'center', 'right'].includes(opts.align) ? opts.align : 'center'
+      const width = Number(opts.width) > 0 ? Math.round(Number(opts.width)) : null
+      out.push({ type: 'image', attrs: { src: img[2], alt: img[1] || null, caption: img[3] ?? '', align, width } })
       continue
     }
     if (/^>\s?/.test(t)) {
@@ -228,7 +232,9 @@ function blocks(nodes: Node[], nameOf: (id: string) => string | null): string[] 
       case 'image': {
         const src = String(n.attrs?.src ?? '')
         // Stored pictures are referenced as asset:<id>; data URLs are shortened (they're huge).
-        out.push(`![${n.attrs?.alt ?? ''}](${src.startsWith('data:') ? 'embedded-image' : src})`)
+        const caption = String(n.attrs?.caption ?? '').replace(/"/g, "'")
+        const opts = [n.attrs?.align && n.attrs.align !== 'center' ? `align=${n.attrs.align}` : '', n.attrs?.width ? `width=${n.attrs.width}` : ''].filter(Boolean).join(' ')
+        out.push(`![${n.attrs?.alt ?? ''}](${src.startsWith('data:') ? 'embedded-image' : src}${caption ? ` "${caption}"` : ''})${opts ? `{${opts}}` : ''}`)
         break
       }
       case 'table': {

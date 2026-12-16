@@ -140,7 +140,10 @@ function Toolbar({ editor, onLink, onChart, onTemplate }: { editor: Editor; onLi
   }
   const inList = editor.isActive('bulletList') || editor.isActive('orderedList')
   const inTable = editor.isActive('table')
-  const align = (a: 'left' | 'center' | 'right') => editor.isActive({ textAlign: a })
+  // With a picture selected, the align buttons line up the picture instead of text.
+  const onImage = editor.isActive('image')
+  const align = (a: 'left' | 'center' | 'right') => (onImage ? (editor.getAttributes('image').align || 'center') === a : editor.isActive({ textAlign: a }))
+  const setAlign = (a: 'left' | 'center' | 'right') => (onImage ? c().updateAttributes('image', { align: a }).run() : c().setTextAlign(a).run())
   const tbtn = (label: string, title: string, run: () => void, danger = false) => (
     <button
       type="button"
@@ -174,9 +177,9 @@ function Toolbar({ editor, onLink, onChart, onTemplate }: { editor: Editor; onLi
         )}
         {btn(Minus, 'Horizontal line', false, () => c().setHorizontalRule().run())}
         {sep}
-        {btn(AlignLeft, 'Align left', align('left'), () => c().setTextAlign('left').run())}
-        {btn(AlignCenter, 'Centre', align('center'), () => c().setTextAlign('center').run())}
-        {btn(AlignRight, 'Align right', align('right'), () => c().setTextAlign('right').run())}
+        {btn(AlignLeft, 'Align left', align('left'), () => setAlign('left'))}
+        {btn(AlignCenter, 'Centre', align('center'), () => setAlign('center'))}
+        {btn(AlignRight, 'Align right', align('right'), () => setAlign('right'))}
         {sep}
         {btn(TableIcon, 'Insert a table', inTable, () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), inTable ? "You're already in a table" : undefined)}
         {onChart && btn(ChartColumn, 'Insert a chart', false, onChart)}

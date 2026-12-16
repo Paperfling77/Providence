@@ -307,7 +307,7 @@ body {
 }
 
 /* Keyboard focus is always visible (mouse clicks don't show it). */
-:where(button, a, summary, [role='button'], [role='radio'], [role='tab'], [tabindex]):focus-visible {
+:where(button, a, summary, [role='button'], [role='radio'], [role='tab'], [tabindex]):not([contenteditable='true']):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
