@@ -371,6 +371,20 @@ describe('live updates', () => {
     expect((await store.getEntry(a.id))?.summary).toBe('v2')
   })
 
+  it("applies a newer change from someone whose clock is behind (times only compare per person)", async () => {
+    const uni = await sharedUniverse()
+    sync.subscribeUniverse(uni)
+    const a = await store.createEntry(uni, [], 'Ana')
+    await sync.flush()
+    const row = (await runner.select<Row>('SELECT * FROM entries WHERE id = ?', [a.id]))[0]
+    fire('broadcast', 'row', { payload: { tbl: 'entries', key: a.id, data: { ...row, summary: 'first (fast clock)' }, at: '2026-01-01T00:05:00Z', by: 'fast-friend' } })
+    await settle()
+    // A later edit by someone else, whose computer's clock is five minutes behind.
+    fire('broadcast', 'row', { payload: { tbl: 'entries', key: a.id, data: { ...row, summary: 'second (slow clock)' }, at: '2026-01-01T00:01:00Z', by: 'slow-friend' } })
+    await settle()
+    expect((await store.getEntry(a.id))?.summary).toBe('second (slow clock)')
+  })
+
   it('applies the database feed row directly when it carries one', async () => {
     const uni = await sharedUniverse()
     sync.subscribeUniverse(uni)

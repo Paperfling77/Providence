@@ -552,11 +552,17 @@ export function subscribeUniverse(universeId: string) {
   channels.get(universeId)?.unsubscribe()
   const fetching = new Set<string>()
   let applyTimer: number | undefined
-  /** Newest version seen per row (by upload time), so an older copy arriving late is ignored. */
+  /**
+   * Newest version seen per row and sender, so a late copy of someone's earlier edit (the database
+   * feed is slower than the direct path) is ignored. Times are only compared for the same sender:
+   * they come from each person's own clock, and computers' clocks differ, so comparing two people's
+   * times could throw away a newer change. (Between different people, the feed arrives in the
+   * order the server saved things, so the last one applied is the right one.)
+   */
   const seenAt = new Map<string, string>()
-  const isOlder = (tbl: string, key: string, at?: string) => {
+  const isOlder = (tbl: string, key: string, at: string | undefined, by: string | null | undefined) => {
     if (!at) return false
-    const k = `${tbl}|${key}`
+    const k = `${tbl}|${key}|${by ?? ''}`
     const prev = seenAt.get(k)
     if (prev && at < prev) return true
     seenAt.set(k, at)
@@ -608,7 +614,7 @@ export function subscribeUniverse(universeId: string) {
     // Fast path: changes sent directly by the person who made them (see sendDirect).
     .on('broadcast', { event: 'row' }, ({ payload }) => {
       const r = payload as { tbl: string; key: string; data: Row; at?: string; by: string | null }
-      if (!r?.tbl || !r.key || !r.data || r.by === userId || isOlder(r.tbl, r.key, r.at)) return
+      if (!r?.tbl || !r.key || !r.data || r.by === userId || isOlder(r.tbl, r.key, r.at, r.by)) return
       if (r.at) arrivals.splice(0, Math.max(0, arrivals.length - 19), Date.now() - Date.parse(r.at))
       applyNow([{ universeId, tbl: r.tbl, key: r.key, data: r.data }])
     })
@@ -617,7 +623,7 @@ export function subscribeUniverse(universeId: string) {
       const r = p.new as { tbl: string; key: string; data?: Row; updated_by: string | null; updated_at?: string }
       if (r.updated_by === userId) return // our own upload coming back
       onlineKeys.add(okey(universeId, r.tbl, r.key))
-      if (isOlder(r.tbl, r.key, r.updated_at)) return // a newer version already arrived directly
+      if (isOlder(r.tbl, r.key, r.updated_at, r.updated_by)) return // a newer version from them already arrived directly
       // The feed carries the whole (merged) row unless it's too big for it; then download it.
       const tooBig = ((p as unknown as { errors?: unknown[] }).errors ?? []).length > 0
       if (r.data && typeof r.data === 'object' && !tooBig) return applyNow([{ universeId, tbl: r.tbl, key: r.key, data: r.data }])

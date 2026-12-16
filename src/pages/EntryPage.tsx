@@ -78,7 +78,10 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
   const [collab, setCollab] = useState<{ provider: RoomYProvider; seed: boolean } | null>(null)
   // The document is kept ready between visits (and on this device), so coming back is instant.
   useEffect(() => {
-    if (!room.channel || !me) return
+    // Shared universe: always edit the shared document, connected or not (edits made while
+    // disconnected are exchanged when the connection comes back). Editing the saved text directly
+    // instead would be overwritten by the shared document later.
+    if (!room.id || !me) return
     const provider = getRoomDoc(room, universe.id, `body:${entry.id}`)
     provider.resume()
     let live = true
@@ -90,8 +93,8 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
       provider.park()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room.channel, me?.id, universe.id, entry.id])
-  const waitingForCollab = !!room.channel && !!me && !collab
+  }, [room.id, me?.id, universe.id, entry.id])
+  const waitingForCollab = !!room.id && !!me && !collab
   const nav = useNavigate()
   const location = useLocation()
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
@@ -236,7 +239,7 @@ function EntryView({ entry, onRestored }: { entry: Entry; onRestored: () => void
 
         <div ref={docRef} className={isDoc ? 'doc-body mt-8 border-t border-line pt-6' : 'card mt-6 p-5'}>
           {waitingForCollab ? (
-            <p className="py-6 text-center text-sm text-faint">Connecting to the shared description…</p>
+            <p className="py-6 text-center text-sm text-faint">Getting the shared description…</p>
           ) : (
           <RichEditor
             key={collab ? 'live' : 'local'}

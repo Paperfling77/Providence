@@ -5,6 +5,8 @@ after an update. Add a section at the top for each release (`## x.y.z`, then `- 
 
 ## 0.1.17
 
+- Fixed: in shared universes, writing in a description could undo someone's work. Saving the shared description now merges in what others saved instead of replacing it; descriptions are always edited as the shared document (also before the live connection is up, or while it's down), and after a dropped connection everyone catches up on what they missed, both ways.
+- Fixed: a change from someone whose computer clock was behind could be ignored.
 - Pictures in descriptions can be aligned left, centre or right: select the picture and use the toolbar's align buttons, like with text.
 - Pictures can have captions: select a picture and type under it.
 - Web version on phones: inside a universe, the sidebar is a menu (☰ at the top left), and the World Map and Timeline fit small screens.

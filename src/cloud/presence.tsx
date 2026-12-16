@@ -1,6 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { MousePointer2 } from 'lucide-react'
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useLocation } from 'react-router'
 import { Avatar, useProfile } from './auth'
 import { supabase } from './client'
@@ -26,13 +26,20 @@ const EDIT_EVENTS: readonly RoomEvent[] = ['y-update']
 
 interface Room {
   peers: Peer[]
+  /** Set once the room is connected (for presence and cursors). */
   channel: RealtimeChannel | null
+  /** Identifies this room while the universe is shared and you're signed in (null otherwise). Shared
+   *  descriptions are edited through the room whenever this is set, connected or not. */
+  id: string | null
   /** Subscribe to a broadcast event; returns an unsubscribe function. */
   listen: (event: RoomEvent, fn: Listener) => () => void
+  /** Sends on the current connection (dropped while there is none; onConnect is the catch-up). */
   send: (event: RoomEvent, payload: Record<string, unknown>) => void
+  /** Runs on every (re)connection, so anything missed while disconnected can be exchanged. */
+  onConnect: (fn: () => void) => () => void
 }
 
-const RoomContext = createContext<Room>({ peers: [], channel: null, listen: () => () => {}, send: () => {} })
+const RoomContext = createContext<Room>({ peers: [], channel: null, id: null, listen: () => () => {}, send: () => {}, onConnect: () => () => {} })
 export const useRoom = () => useContext(RoomContext)
 
 /** This window's id (one person can have several windows open). */
@@ -48,6 +55,9 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
   const [peers, setPeers] = useState<Peer[]>([])
   const [channel, setChannel] = useState<RealtimeChannel | null>(null)
   const listeners = useRef(new Map<string, Set<Listener>>())
+  const connectListeners = useRef(new Set<() => void>())
+  const roomRef = useRef<RealtimeChannel | null>(null)
+  const id = useMemo(() => (enabled && me ? crypto.randomUUID() : null), [universeId, enabled, me?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const path = location.pathname
   const entryId = /\/e\/([^/]+)/.exec(path)?.[1] ?? null
   const [joins, setJoins] = useState(0) // bumps on every (re)connect, so we announce ourselves again
@@ -65,6 +75,7 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
       const edit = priv ? supabase.channel(`edit:${universeId}`, { config: { private: true, broadcast: { self: false } } }) : ch
       opened.push(ch)
       if (edit !== ch) opened.push(edit)
+      roomRef.current = ch
       editRef.current = edit
       ch.on('presence', { event: 'sync' }, () => {
         const state = ch.presenceState<Peer>()
@@ -77,20 +88,19 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
       // edits sent there are ignored).
       for (const ev of ROOM_EVENTS)
         (EDIT_EVENTS.includes(ev) ? edit : ch).on('broadcast', { event: ev }, ({ payload }) => listeners.current.get(ev)?.forEach((fn) => fn(payload)))
-      let roomUp = false
-      let editUp = edit === ch
-      const ready = () => {
-        if (!roomUp || !editUp) return
-        setChannel(ch)
-        setJoins((n) => n + 1)
-      }
+      // Every (re)connection of either channel is a chance to catch up on missed edits.
+      const connected = () => connectListeners.current.forEach((fn) => fn())
       ch.subscribe((status, err) => {
         roomStatus.set(universeId, { state: status, error: err?.message ?? null, peers: roomStatus.get(universeId)?.peers ?? 0 })
-        if (status === 'SUBSCRIBED') (roomUp = true), ready()
+        if (status === 'SUBSCRIBED') {
+          setChannel(ch)
+          setJoins((n) => n + 1)
+          connected()
+        }
       })
       if (edit !== ch)
         edit.subscribe((status, err) => {
-          if (status === 'SUBSCRIBED') (editUp = true), ready()
+          if (status === 'SUBSCRIBED') connected()
           else if (err) console.warn('[room] edit channel', status, err.message)
         })
     })
@@ -99,6 +109,7 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
       setChannel(null)
       setPeers([])
       roomStatus.delete(universeId)
+      roomRef.current = null
       editRef.current = null
       for (const c of opened) c.unsubscribe()
     }
@@ -138,11 +149,17 @@ export function RoomProvider({ universeId, enabled, children }: { universeId: st
     listeners.current.get(event)!.add(fn)
     return () => void listeners.current.get(event)?.delete(fn)
   }
-  const send = (event: RoomEvent, payload: Record<string, unknown>) => {
-    if (channel) (EDIT_EVENTS.includes(event) ? editRef.current : channel)?.send({ type: 'broadcast', event, payload })
-  }
+  // Stable functions that always use the current connection (shared documents keep them).
+  const send = useCallback((event: RoomEvent, payload: Record<string, unknown>) => {
+    const ch = EDIT_EVENTS.includes(event) ? editRef.current : roomRef.current
+    if (ch?.state === 'joined') ch.send({ type: 'broadcast', event, payload }).catch(() => {})
+  }, [])
+  const onConnect = useCallback((fn: () => void) => {
+    connectListeners.current.add(fn)
+    return () => void connectListeners.current.delete(fn)
+  }, [])
 
-  return <RoomContext.Provider value={{ peers, channel, listen, send }}>{children}</RoomContext.Provider>
+  return <RoomContext.Provider value={{ peers, channel, id, listen, send, onConnect }}>{children}</RoomContext.Provider>
 }
 
 /** Small stacked avatars of people in the universe (optionally only those viewing one entry). */
