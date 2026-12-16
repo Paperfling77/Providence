@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { onSaveError } from './data/drivers'
+import { PasswordRecovery } from './cloud/auth'
 import { HashRouter, Route, Routes } from 'react-router'
 import { useBack, useTrackPages } from './navHistory'
 import CategoryPage from './pages/CategoryPage'
@@ -20,6 +21,7 @@ export default function App() {
     <HashRouter>
       <PageTracker />
       <SaveWarning />
+      <PasswordRecovery />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/u/:uid" element={<UniverseLayout />}>

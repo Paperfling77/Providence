@@ -3,6 +3,11 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.18
+
+- Forgot your password? The sign-in box has a "Forgot your password?" link: you get an email with a link to choose a new one (it opens Providence on the web; then sign in anywhere with the new password).
+- Change your password from the account menu (click your name).
+
 ## 0.1.17
 
 - Fixed: in shared universes, writing in a description could undo someone's work. Saving the shared description now merges in what others saved instead of replacing it; descriptions are always edited as the shared document (also before the live connection is up, or while it's down), and after a dropped connection everyone catches up on what they missed, both ways.
