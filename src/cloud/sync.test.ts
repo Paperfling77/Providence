@@ -326,6 +326,63 @@ describe('downloading', () => {
   })
 })
 
+describe('holding and discarding waiting changes', () => {
+  it('pause keeps changes waiting; resume sends them', async () => {
+    const uni = await sharedUniverse()
+    sync.pauseSending(uni)
+    const a = await store.createEntry(uni, [], 'Held')
+    await sync.flush()
+    expect(online(uni, 'entries', a.id)).toBeFalsy()
+    expect(await pending()).toBeGreaterThan(0)
+    sync.resumeSending(uni)
+    await sync.flush()
+    expect(online(uni, 'entries', a.id)).toMatchObject({ name: 'Held' })
+  })
+
+  it('discard throws away unsent changes and reloads the online copy, with a snapshot first', async () => {
+    const uni = await sharedUniverse()
+    const a = await store.createEntry(uni, [], 'Ana')
+    await sync.flush()
+    const before = server.upserts.length
+    sync.pauseSending(uni)
+    await store.updateEntry(a.id, { summary: 'imported' })
+    const added = await store.createEntry(uni, [], 'Imported')
+    await store.deleteEntry(a.id) // even a deletion that wasn't sent
+    await sync.flush()
+    await sync.discardWaiting(uni, 'owner')
+    expect(server.upserts.length).toBe(before) // nothing went out
+    expect(await pending()).toBe(0)
+    expect((await store.getEntry(a.id))?.summary).toBe('') // back as it is online
+    expect(await store.getEntry(added.id)).toBeFalsy()
+    expect(online(uni, 'entries', a.id)).toBeTruthy()
+    expect((await store.listSnapshots(uni)).some((s) => s.label === 'Before discarding unsent changes')).toBe(true)
+    expect(sync.isHeld(uni)).toBe(false)
+    // Editing afterwards syncs normally.
+    await store.updateEntry(a.id, { summary: 'after' })
+    await sync.flush()
+    expect(online(uni, 'entries', a.id)).toMatchObject({ summary: 'after' })
+  })
+
+  it('holds a big batch left over from last time instead of sending it on start', async () => {
+    const uni = await sharedUniverse()
+    sync.pauseSending(uni)
+    for (let i = 0; i < 210; i++) await store.createEntry(uni, [], `E${i}`)
+    sync._resetHolds() // as if the app was closed and opened again
+    const before = server.upserts.length
+    await sync.flush()
+    expect(server.upserts.length).toBe(before)
+    expect(sync.isHeld(uni)).toBe(true)
+    // A small batch in another universe still goes out.
+    const other = await sharedUniverse()
+    const b = await store.createEntry(other, [], 'Small')
+    await sync.flush()
+    expect(online(other, 'entries', b.id)).toBeTruthy()
+    sync.resumeSending(uni)
+    await sync.flush()
+    expect(server.upserts.length).toBeGreaterThan(before + 200)
+  })
+})
+
 describe('backups', () => {
   it('import gives images in descriptions new ids that still match their assets', async () => {
     const u = await store.createUniverse({ name: 'Pics', description: '', icon: 'globe' })

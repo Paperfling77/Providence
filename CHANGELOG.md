@@ -3,6 +3,11 @@
 Providence shows the notes for every version newer than the one you last used, on the home screen
 after an update. Add a section at the top for each release (`## x.y.z`, then `- ` bullet points).
 
+## 0.1.19
+
+- A shared universe with lots of changes waiting to be sent now has **Pause** and **Discard…** buttons under its sync status. Discard throws away the changes that haven't been sent and reloads the universe as it is online (a History snapshot is taken first, so nothing is lost for good).
+- If you close Providence with more than 200 changes still waiting, they're held when you open it again, so you can choose: send them, or discard them.
+
 ## 0.1.18
 
 - Forgot your password? The sign-in box has a "Forgot your password?" link: you get an email with a link to choose a new one (it opens Providence on the web; then sign in anywhere with the new password).

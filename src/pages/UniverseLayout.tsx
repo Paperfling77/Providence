@@ -8,12 +8,12 @@ import { AuthDialog, Avatar, useProfile } from '../cloud/auth'
 import { LiveCursors, PeerAvatars, RoomProvider, usePageViewers, useRoom, useViewers } from '../cloud/presence'
 import { supabase } from '../cloud/client'
 import { APP_VERSION, isNewer, OFFICIAL_BUILD } from '../updates'
-import { pullUniverse, sharedUniverses, subscribeUniverse, useConnection, useSkippedUploads, useUploadProblem } from '../cloud/sync'
+import { discardWaiting, pauseSending, pullUniverse, resumeSending, sharedUniverses, subscribeUniverse, useConnection, useSkippedUploads, useUploadProblem } from '../cloud/sync'
 import CategoryForm from '../components/CategoryForm'
 import CommandPalette from '../components/CommandPalette'
 import TemplateChooser from '../components/TemplateChooser'
 import ThemeToggle from '../components/ThemeToggle'
-import { EntryAvatar, Icon, UniverseMark } from '../components/ui'
+import { Confirm, EntryAvatar, Icon, UniverseMark } from '../components/ui'
 import { db, useQuery, type Category } from '../data'
 import { UniverseContext, useUniverse, type UniverseCtx } from '../universeContext'
 
@@ -280,7 +280,7 @@ export default function UniverseLayout() {
             </div>
           </nav>
 
-          {role && me && <ConnectionStatus universeId={uid} />}
+          {role && me && <ConnectionStatus universeId={uid} role={role} name={data?.universe?.name ?? 'this universe'} />}
           <div className="flex items-center justify-between border-t border-line p-3">
             <span className="text-xs text-faint">Theme</span>
             <ThemeToggle />
@@ -482,26 +482,78 @@ function TreeNode({ cat, depth, onEdit, onAddChild }: { cat: Category; depth: nu
 }
 
 /** Whether this shared universe is connected, and how many of your changes are still waiting to go up. */
-function ConnectionStatus({ universeId }: { universeId: string }) {
+/** Waiting changes at or above this show Pause and Discard (small batches go out in a moment). */
+const SHOW_CONTROLS_AT = 25
+
+function ConnectionStatus({ universeId, role, name }: { universeId: string; role: string; name: string }) {
   const c = useConnection(universeId, true)
+  const [confirming, setConfirming] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   if (!c) return null
-  const { state, waiting, problem } = c
-  const dot = state === 'live' ? (waiting ? 'bg-amber-400' : 'bg-emerald-500') : state === 'connecting' ? 'bg-amber-400 animate-pulse' : 'bg-faint'
-  const label = state === 'offline' ? 'Offline' : state === 'connecting' ? 'Connecting…' : waiting ? 'Sending…' : 'Live'
+  const { state, waiting, problem, held } = c
+  const dot = discarding || held ? 'bg-amber-400' : state === 'live' ? (waiting ? 'bg-amber-400' : 'bg-emerald-500') : state === 'connecting' ? 'bg-amber-400 animate-pulse' : 'bg-faint'
+  const label = discarding ? 'Discarding…' : held && waiting ? 'Paused' : state === 'offline' ? 'Offline' : state === 'connecting' ? 'Connecting…' : waiting ? 'Sending…' : 'Live'
   const detail = waiting ? `${waiting} change${waiting === 1 ? '' : 's'} waiting` : 'All changes sent'
   const title =
-    state === 'offline'
-      ? "No internet connection. Keep working: your changes are saved here and sent when you're back online."
-      : state === 'connecting'
-        ? "Joining the shared universe. Your changes are saved here and sent once it's connected."
-        : waiting
-          ? problem ?? 'Your latest changes are on their way to the server.'
-          : "Connected: your changes have reached the server, and others' changes arrive live."
+    held && waiting
+      ? "These changes are saved on this device but not being sent. Send them, or discard them to go back to the online copy."
+      : state === 'offline'
+        ? "No internet connection. Keep working: your changes are saved here and sent when you're back online."
+        : state === 'connecting'
+          ? "Joining the shared universe. Your changes are saved here and sent once it's connected."
+          : waiting
+            ? problem ?? 'Your latest changes are on their way to the server.'
+            : "Connected: your changes have reached the server, and others' changes arrive live."
+  const controls = role !== 'viewer' && !discarding && waiting > 0 && (held || waiting >= SHOW_CONTROLS_AT)
+  const discard = async () => {
+    setDiscarding(true)
+    setError(null)
+    try {
+      await discardWaiting(universeId, role)
+    } catch (e) {
+      setError(`Couldn't reload the online copy: ${(e as Error).message ?? e}. Your changes are on hold; try again.`)
+      pauseSending(universeId)
+    } finally {
+      setDiscarding(false)
+    }
+  }
   return (
-    <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted" title={title}>
-      <span className={`size-2 shrink-0 rounded-full ${dot}`} />
-      <span className="font-medium text-ink">{label}</span>
-      <span className="ml-auto truncate text-faint">{detail}</span>
+    <div className="border-t border-line px-3 py-2 text-xs text-muted" title={title}>
+      <div className="flex items-center gap-2">
+        <span className={`size-2 shrink-0 rounded-full ${dot}`} />
+        <span className="font-medium text-ink">{label}</span>
+        <span className="ml-auto truncate text-faint">{detail}</span>
+      </div>
+      {held && waiting > 0 && !discarding && <p className="mt-1.5">Not being sent. Send them, or discard them and go back to the online copy.</p>}
+      {controls && (
+        <div className="mt-1.5 flex gap-1.5">
+          {held ? (
+            <button className="btn-secondary flex-1 justify-center !px-2 !py-1 text-xs" onClick={() => resumeSending(universeId)}>Send them</button>
+          ) : (
+            <button className="btn-secondary flex-1 justify-center !px-2 !py-1 text-xs" onClick={() => pauseSending(universeId)}>Pause</button>
+          )}
+          <button className="btn-secondary flex-1 justify-center !px-2 !py-1 text-xs text-danger" onClick={() => setConfirming(true)}>Discard…</button>
+        </div>
+      )}
+      {error && <p role="alert" className="mt-1.5 text-danger">{error}</p>}
+      {confirming && (
+        <Confirm
+          title="Discard waiting changes?"
+          confirmLabel={`Discard ${waiting} change${waiting === 1 ? '' : 's'}`}
+          message={
+            <>
+              <p>
+                The {waiting} change{waiting === 1 ? '' : 's'} on this device that haven't reached the server will be thrown away, and {name} is reloaded from the online copy:
+                the version everyone else sees now.
+              </p>
+              <p className="mt-2">A snapshot of how {name} looks on this device is added to History first, so you can still get it back.</p>
+            </>
+          }
+          onConfirm={discard}
+          onClose={() => setConfirming(false)}
+        />
+      )}
     </div>
   )
 }

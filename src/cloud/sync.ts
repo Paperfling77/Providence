@@ -83,6 +83,69 @@ export function useUploadProblem() {
   return p
 }
 
+// ---------------- holding and discarding waiting changes ----------------
+
+/**
+ * Universes whose waiting changes aren't being sent for now: paused by you, or a big batch left
+ * over from last time (held on start so you can decide: send them, or discard them).
+ */
+const held = new Set<string>()
+/** More waiting changes than this from a previous session are held rather than sent straight away. */
+const HOLD_LEFTOVERS_OVER = 200
+let leftoversChecked = false
+async function holdLeftovers() {
+  if (leftoversChecked) return
+  leftoversChecked = true
+  const rows = await sql().select<{ universe_id: string; n: number }>("SELECT universe_id, count(DISTINCT tbl || '|' || key) AS n FROM _changes GROUP BY universe_id")
+  for (const r of rows) if (Number(r.n) > HOLD_LEFTOVERS_OVER) held.add(r.universe_id)
+  if (rows.some((r) => held.has(r.universe_id))) problemListeners.forEach((fn) => fn())
+}
+const heldList = () => [...held]
+const notIn = (col: string) => (held.size ? ` AND ${col} NOT IN (${heldList().map(() => '?').join(', ')})` : '')
+
+/** For tests: forget holds, as on a fresh start. */
+export function _resetHolds() {
+  held.clear()
+  leftoversChecked = false
+}
+
+/** Whether this universe's waiting changes are on hold. */
+export const isHeld = (universeId: string) => held.has(universeId)
+/** Stops sending this universe's changes for now (they keep waiting on this device). */
+export function pauseSending(universeId: string) {
+  held.add(universeId)
+  problemListeners.forEach((fn) => fn())
+}
+/** Sends this universe's waiting changes again. */
+export function resumeSending(universeId: string) {
+  held.delete(universeId)
+  problemListeners.forEach((fn) => fn())
+  schedule()
+}
+
+/**
+ * Throws away this universe's changes that haven't reached the server, and reloads it from the
+ * online copy. A History snapshot is taken first, so nothing is lost for good.
+ */
+export async function discardWaiting(universeId: string, role: string) {
+  held.add(universeId)
+  problemListeners.forEach((fn) => fn())
+  try {
+    // An upload round already running stops sending this universe between batches; let it end.
+    for (let waited = 0; flushing && waited < 60_000; waited += 100) await new Promise((r) => setTimeout(r, 100))
+    await db().createSnapshot(universeId, 'before-restore', 'Before discarding unsent changes')
+    await sql().execute('DELETE FROM _changes WHERE universe_id = ?', [universeId])
+    await sql().execute('DELETE FROM _unsent WHERE universe_id = ?', [universeId])
+    skippedList = []
+    await pullUniverse(universeId, role, { upload: false })
+  } finally {
+    held.delete(universeId)
+    setUploadProblem(null)
+    problemListeners.forEach((fn) => fn())
+    refresh()
+  }
+}
+
 export function setSyncUser(id: string | null) {
   userId = id
   if (id && !started) {
@@ -271,7 +334,9 @@ export async function flush() {
   try {
     // Viewers can't change the online copy; their local edits stay on their device.
     await sql().execute("DELETE FROM _changes WHERE universe_id IN (SELECT universe_id FROM _shared WHERE role = 'viewer')")
-    const changes = await sql().select<Change>('SELECT * FROM _changes ORDER BY seq LIMIT 500')
+    await holdLeftovers()
+    const heldAtStart = heldList()
+    const changes = await sql().select<Change>(`SELECT * FROM _changes WHERE 1 = 1${notIn('universe_id')} ORDER BY seq LIMIT 500`, heldAtStart)
     if (!changes.length) return setUploadProblem(null)
     // Latest change per row wins; the row's current local state is what gets uploaded.
     const latest = new Map<string, Change>()
@@ -344,7 +409,10 @@ export async function flush() {
     const byRow = new Map(ups.map((u) => [u.row, u]))
     // Storage full: still send deletions (they make room), then keep the uploads waiting.
     let full: Err | null = null
-    for (const batch of sizedBatches(ups.map((u) => u.row))) {
+    for (const all of sizedBatches(ups.map((u) => u.row))) {
+      // Paused or being discarded while this round runs: stop sending that universe now.
+      const batch = all.filter((r) => !held.has(String(r.universe_id)))
+      if (!batch.length) continue
       const error = withStatus(await supabase.from('pv_rows').upsert(batch))
       if (error && isFull(error)) {
         full = error
@@ -376,6 +444,7 @@ export async function flush() {
       if (full) break
     }
     for (const d of deletes) {
+      if (held.has(d.universe_id)) continue
       const error = withStatus(await supabase.from('pv_rows').delete().match({ universe_id: d.universe_id, tbl: d.tbl, key: d.key }))
       if (error && (isTransient(error) || mustWait(error))) throw error
       if (error) await skip(d, error)
@@ -392,8 +461,9 @@ export async function flush() {
     if (ups.length) lastUpload = { rows: ups.length, ms: Math.round(performance.now() - started), at: new Date().toISOString() }
 
     // Everything in this round was either uploaded or skipped: clear it from the log.
+    // (Except universes put on hold meanwhile: what wasn't sent for them keeps waiting.)
     const maxSeq = changes[changes.length - 1].seq
-    await sql().execute('DELETE FROM _changes WHERE seq <= ?', [maxSeq])
+    await sql().execute(`DELETE FROM _changes WHERE seq <= ?${notIn('universe_id')}`, [maxSeq, ...heldList()])
     if (changes.length === 500) flushAgain = true
     if (skipped.length) addSkipped(skipped)
     setUploadProblem(null)
@@ -504,11 +574,13 @@ async function applyMany(rows: RemoteRow[]) {
  * Downloads a whole shared universe into the local database (adding it if this device doesn't
  * have it yet) and removes local rows that were deleted online while away.
  */
-export async function pullUniverse(universeId: string, role: string) {
-  // Changes the server refused before get another try now.
-  await sql().execute('INSERT INTO _changes (tbl, key, universe_id) SELECT tbl, key, universe_id FROM _unsent WHERE universe_id = ?', [universeId])
-  // Upload our own unsent edits first, and never overwrite rows that still have unsent edits.
-  await flush()
+export async function pullUniverse(universeId: string, role: string, { upload = true } = {}) {
+  if (upload) {
+    // Changes the server refused before get another try now.
+    await sql().execute('INSERT INTO _changes (tbl, key, universe_id) SELECT tbl, key, universe_id FROM _unsent WHERE universe_id = ?', [universeId])
+    // Upload our own unsent edits first, and never overwrite rows that still have unsent edits.
+    await flush()
+  }
   const pendingRows = await sql().select<{ tbl: string; key: string }>(
     'SELECT tbl, key FROM _changes WHERE universe_id = ? UNION SELECT tbl, key FROM _unsent WHERE universe_id = ?',
     [universeId, universeId],
@@ -659,6 +731,8 @@ export interface Connection {
   waiting: number
   /** Why uploads aren't going through, if they aren't. */
   problem: string | null
+  /** Waiting changes are on hold (paused, or a big batch left from last time). */
+  held: boolean
 }
 
 /** The universe's connection and upload state, kept up to date (for the sidebar indicator). */
@@ -678,6 +752,7 @@ export function useConnection(universeId: string, enabled: boolean): Connection 
           state: !navigator.onLine ? 'offline' : s === 'live' ? 'live' : 'connecting',
           waiting: Number(n),
           problem: uploadProblem,
+          held: held.has(universeId),
         })
     }
     check()
